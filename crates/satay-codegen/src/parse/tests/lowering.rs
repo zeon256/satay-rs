@@ -209,7 +209,7 @@ components:
         type_item_names(&types),
         ["UpdateUserRequest", "User", "UserStatus"]
     );
-    assert!(nutype_struct_names(&types).is_empty());
+    assert_eq!(nutype_struct_names(&types), [] as [String; 0]);
 
     let update_user_request = find_struct(&types, "UpdateUserRequest");
     assert_eq!(field_names(update_user_request), ["name"]);

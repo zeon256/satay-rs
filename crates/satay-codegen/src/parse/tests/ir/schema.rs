@@ -569,7 +569,10 @@ fn nested_discriminator_and_implicit_tags_stay_declared_not_synthesized() {
     let nested = composition(&envelope.branches[0]);
     assert_eq!(nested.kind, CompositionKind::OneOf);
     assert_eq!(nested.discriminator.as_ref().unwrap().property_name, "kind");
-    assert!(nested.discriminator.as_ref().unwrap().mappings.is_empty());
+    assert_eq!(
+        nested.discriminator.as_ref().unwrap().mappings,
+        [] as [satay_ir::DiscriminatorMapping; 0]
+    );
     assert_eq!(
         api.definition(reference(&nested.branches[0]))
             .unwrap()

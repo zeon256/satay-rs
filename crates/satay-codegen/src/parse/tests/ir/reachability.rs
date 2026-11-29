@@ -38,7 +38,10 @@ paths:
             .collect::<Vec<_>>(),
         ["/empty/{id}", "/shared/{id}"]
     );
-    assert!(api.http().paths[0].operations.is_empty());
+    assert_eq!(
+        api.http().paths[0].operations,
+        [] as [satay_ir::Operation; 0]
+    );
     assert_eq!(api.http().paths[0].parameters[0].wire_name, "id");
     assert_eq!(api.http().paths[1].parameters[0].wire_name, "id");
     assert_eq!(
