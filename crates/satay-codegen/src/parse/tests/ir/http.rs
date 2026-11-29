@@ -237,15 +237,17 @@ components:
 
     assert_eq!(operations[0].security, None);
     assert_eq!(operations[1].security, Some(vec![]));
-    assert!(
-        operations[2].security.as_ref().unwrap()[0]
-            .schemes
-            .is_empty()
+    assert_eq!(
+        operations[2].security.as_ref().unwrap()[0].schemes,
+        [] as [satay_ir::SecurityRequirementScheme; 0]
     );
 
     let local = operations[3].security.as_ref().unwrap();
     assert_eq!(local[0].schemes[0].scheme, "CookieKey");
-    assert!(local[1].schemes.is_empty());
+    assert_eq!(
+        local[1].schemes,
+        [] as [satay_ir::SecurityRequirementScheme; 0]
+    );
     assert_eq!(
         http.security[0]
             .schemes
@@ -256,7 +258,10 @@ components:
     );
 
     assert_eq!(http.security[0].schemes[0].scopes, ["write", "read"]);
-    assert!(http.security[1].schemes.is_empty());
+    assert_eq!(
+        http.security[1].schemes,
+        [] as [satay_ir::SecurityRequirementScheme; 0]
+    );
     assert_eq!(http.security[2].schemes[0].scheme, "UndeclaredScheme");
     assert_eq!(http.security[2].schemes[0].scopes, ["custom"]);
 
@@ -681,10 +686,10 @@ paths:
             ResponseStatus::Exact(400),
         ]
     );
-    assert!(responses[0].content.is_empty());
+    assert_eq!(responses[0].content, [] as [satay_ir::ResponseMediaType; 0]);
     assert_eq!(responses[0].description.as_deref(), Some("fallback"));
     assert_source(&responses[0].source, "/paths/~1items/get/responses/default");
-    assert!(responses[1].content.is_empty());
+    assert_eq!(responses[1].content, [] as [satay_ir::ResponseMediaType; 0]);
     let family = &responses[2].content;
     assert_eq!(
         family
@@ -975,10 +980,13 @@ fn missing_paths_differs_from_an_explicit_empty_http_surface() {
     ));
     let empty = r#"{"openapi":"3.1.0","info":{"title":"HTTP","version":"1"},"paths":{}}"#;
     let api = normalize(empty);
-    assert!(api.http().paths.is_empty());
-    assert!(api.http().servers.is_empty());
-    assert!(api.http().security.is_empty());
-    assert!(api.http().tags.is_empty());
+    assert_eq!(api.http().paths, [] as [satay_ir::PathItem; 0]);
+    assert_eq!(api.http().servers, [] as [satay_ir::Server; 0]);
+    assert_eq!(
+        api.http().security,
+        [] as [satay_ir::SecurityRequirement; 0]
+    );
+    assert_eq!(api.http().tags, [] as [satay_ir::Tag; 0]);
 }
 
 #[test]

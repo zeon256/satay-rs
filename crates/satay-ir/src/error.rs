@@ -62,7 +62,7 @@ pub struct BuildErrors(Vec<BuildError>);
 
 impl BuildErrors {
     pub(crate) fn new(errors: Vec<BuildError>) -> Self {
-        debug_assert!(!errors.is_empty());
+        debug_assert_ne!(errors.len(), 0);
         Self(errors)
     }
 
