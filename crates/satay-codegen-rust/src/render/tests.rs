@@ -1,8 +1,9 @@
 use super::*;
 use crate::model::{
-    ApiGroup, Component, ComponentKind, GroupOperation, HttpMethod, RequestBody, ResponseCase,
+    ApiGroup, ApiKeyLocation, ApiKeySecurityScheme, Component, ComponentKind, CoordinateCodec,
+    CoordinateDelimiter, GroupOperation, HttpMethod, Parameter, ParameterLocation, PathSegment,
+    RequestBody, ResponseCase, ResponseStatus,
 };
-use crate::model::{PathSegment, ResponseStatus};
 use quote::{ToTokens, quote};
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 
@@ -42,7 +43,7 @@ fn render_file_exposes_struct_ast_without_source_comparison() {
         vec![],
     );
 
-    let file = types::render_types_file(&api);
+    let file = types::render_types_file(&api, ModelFeatures::SerdeAndJson).file;
     assert_eq!(file.items.len(), 1);
     let Item::Struct(item) = &file.items[0] else {
         panic!("expected struct item");
@@ -192,6 +193,214 @@ fn request_conversion_mode_matches_body_requirement() {
             .to_token_stream()
             .to_string(),
         "satay_runtime :: into_optional_json_request (parts)"
+    );
+}
+
+#[test]
+fn render_split_without_models_reexports_crate_without_glob() {
+    let api = Api::new(
+        String::new(),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![operation_with_body(None)],
+    );
+    let options = SplitOptions::new("pets").expect("valid package name");
+    let output = render_split(&api, &options);
+
+    assert_eq!(output.models.len(), 1);
+    assert_eq!(output.models[0].relative_path, "lib.rs");
+    let models_file = syn::parse_file(&output.models[0].contents).expect("valid models lib.rs");
+    assert_eq!(models_file.items.len(), 0);
+
+    let client_lib = output
+        .client
+        .iter()
+        .find(|file| file.relative_path == "lib.rs")
+        .expect("client lib.rs");
+    let client_file = syn::parse_file(&client_lib.contents).expect("valid client lib.rs");
+    let uses = client_file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Use(use_item) => Some(use_item.to_token_stream().to_string()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        uses.iter()
+            .any(|item| item.contains("pets_models as types")),
+        "expected crate re-export, got {uses:?}"
+    );
+    assert!(
+        !uses.iter().any(|item| item.contains("types :: *")),
+        "unexpected glob re-export for empty models crate: {uses:?}"
+    );
+}
+
+#[test]
+fn render_split_tracks_operation_only_json_value_requirement() {
+    let mut operation = operation_with_body(None);
+    operation.responses.push(ResponseCase {
+        status: ResponseStatus::Exact(200),
+        variant_name: "Ok".to_owned(),
+        description: None,
+        body: Some(TypeRef::JsonValue),
+        projection: None,
+    });
+    let api = Api::new(
+        String::new(),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![operation],
+    );
+    let options = SplitOptions::new("events").expect("valid package name");
+    let output = render_split(&api, &options);
+
+    assert!(!output.model_requirements.json_value);
+    assert!(output.client_requirements.json_value);
+}
+
+#[test]
+fn render_split_tracks_lossy_coordinates_as_treat_error_as_none() {
+    let point_kind = ComponentKind::Struct(vec![
+        Field {
+            wire_name: "lat".to_owned(),
+            identifier_words: None,
+            rust_name: "lat".to_owned(),
+            description: None,
+            ty: TypeRef::F64,
+            required: true,
+            treat_error_as_none: false,
+            none_if: vec![],
+        },
+        Field {
+            wire_name: "lng".to_owned(),
+            identifier_words: None,
+            rust_name: "lng".to_owned(),
+            description: None,
+            ty: TypeRef::F64,
+            required: true,
+            treat_error_as_none: false,
+            none_if: vec![],
+        },
+    ]);
+    let codec = CoordinateCodec::from_parts(
+        "Point".to_owned(),
+        [0, 1],
+        CoordinateDelimiter::new(",".to_owned()).expect("nonempty delimiter"),
+        &point_kind,
+    );
+    let api = Api::new(
+        String::new(),
+        vec![],
+        vec![
+            Component {
+                rust_name: "Point".to_owned(),
+                description: None,
+                kind: point_kind,
+            },
+            Component {
+                rust_name: "Place".to_owned(),
+                description: None,
+                kind: ComponentKind::Struct(vec![Field {
+                    wire_name: "location".to_owned(),
+                    identifier_words: None,
+                    rust_name: "location".to_owned(),
+                    description: None,
+                    ty: TypeRef::Coordinates(codec),
+                    required: false,
+                    treat_error_as_none: true,
+                    none_if: vec![],
+                }]),
+            },
+        ],
+        vec![],
+        vec![],
+        vec![],
+    );
+    let options = SplitOptions::new("places").expect("valid package name");
+    let output = render_split(&api, &options);
+
+    assert!(output.model_requirements.treat_error_as_none);
+    assert!(!output.model_requirements.json_value);
+}
+
+#[test]
+fn render_split_does_not_add_serde_bounds_to_encode_named_parts_fn() {
+    let operation = Operation {
+        fn_name: "encode_payload".to_owned(),
+        tags: vec![],
+        description: None,
+        input_name: "EncodePayloadInput".to_owned(),
+        response_name: "EncodePayloadResponse".to_owned(),
+        method: HttpMethod::Get,
+        path: "/encode/{payload}".to_owned(),
+        path_segments: vec![
+            PathSegment::Literal("/encode/".to_owned()),
+            PathSegment::Parameter("payload".to_owned()),
+        ],
+        parameters: vec![Parameter {
+            wire_name: "payload".to_owned(),
+            rust_name: "payload".to_owned(),
+            description: None,
+            location: ParameterLocation::Path,
+            ty: TypeRef::String,
+            required: true,
+            default: None,
+        }],
+        request_body: None,
+        responses: vec![],
+    };
+    let api = Api::new(
+        String::new(),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![operation],
+    );
+    let options = SplitOptions::new("codec").expect("valid package name");
+    let output = render_split(&api, &options);
+
+    let parts = output
+        .client
+        .iter()
+        .find(|file| file.relative_path == "encode_payload/parts.rs")
+        .expect("encode_payload/parts.rs");
+    assert!(
+        !parts.contents.contains("serde::") && !parts.contents.contains("use serde"),
+        "parts.rs should not reference serde:\n{}",
+        parts.contents
+    );
+}
+
+#[test]
+fn query_only_api_key_allows_infallible_apply() {
+    let api = Api::new(
+        String::new(),
+        vec![ApiKeySecurityScheme {
+            location: ApiKeyLocation::Query,
+            wire_name: "api_key".to_owned(),
+            rust_name: "api_key".to_owned(),
+        }],
+        vec![],
+        vec![],
+        vec![],
+        vec![operation_with_body(None)],
+    );
+    let files = render_api(&api, GenerateOptions::default());
+    let api_file = files
+        .iter()
+        .find(|file| file.relative_path == "api.rs")
+        .expect("api.rs");
+    assert!(
+        api_file.contents.contains("clippy::unnecessary_wraps"),
+        "query-only API key apply should allow unnecessary_wraps:\n{}",
+        api_file.contents
     );
 }
 

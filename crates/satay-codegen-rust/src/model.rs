@@ -576,6 +576,27 @@ impl TypeRef {
             | Self::Named(_) => false,
         }
     }
+
+    /// True when the rendered type spells out `satay_runtime::JsonValue`.
+    pub(crate) fn contains_json_value(&self) -> bool {
+        match self {
+            Self::JsonValue => true,
+            Self::Array(inner) | Self::Map(inner) | Self::Option(inner) => {
+                inner.contains_json_value()
+            }
+            Self::Constrained { inner, .. } => inner.contains_json_value(),
+            Self::String
+            | Self::ParsedString(_)
+            | Self::Coordinates(_)
+            | Self::ParsedInteger(_)
+            | Self::Integer(_)
+            | Self::F32
+            | Self::F64
+            | Self::Bool
+            | Self::Range(_)
+            | Self::Named(_) => false,
+        }
+    }
 }
 
 impl IntegerType {

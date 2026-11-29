@@ -1,0 +1,95 @@
+openapi: 3.1.0
+info:
+  title: Split Pets API
+  version: 1.0.0
+servers:
+  - url: https://pets.example.com/v1
+tags:
+  - name: pets
+    description: Pet records.
+paths:
+  /pets/{petId}:
+    parameters:
+      - name: petId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getPet
+      tags: [pets]
+      responses:
+        '200':
+          description: Found pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+        '404':
+          description: Missing pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+    put:
+      operationId: updatePet
+      tags: [pets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Pet'
+      responses:
+        '200':
+          description: Updated pet
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+components:
+  schemas:
+    PetStatus:
+      type: string
+      enum:
+        - available
+        - adopted
+    PetTag:
+      type: string
+      pattern: '^[a-z][a-z0-9-]*$'
+    Checkup:
+      type: object
+      required: [clinic]
+      properties:
+        clinic:
+          type: string
+        weightKg:
+          type: string
+          x-satay:
+            parse-as: f64
+    Pet:
+      type: object
+      required: [id, name, status]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+          minLength: 1
+        status:
+          $ref: '#/components/schemas/PetStatus'
+        tag:
+          $ref: '#/components/schemas/PetTag'
+        lastCheckup:
+          $ref: '#/components/schemas/Checkup'
+          x-satay:
+            treat-error-as-none: true
+        attributes:
+          type: object
+          additionalProperties: true
+    ErrorBody:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string

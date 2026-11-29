@@ -20,7 +20,10 @@ mod error;
 mod parse;
 
 pub use error::{Error, ParseError, ValidationError};
-pub use satay_codegen_rust::{GenerateOptions, GeneratedFile, RootModule};
+pub use satay_codegen_rust::{
+    ClientRequirements, GENERATED_HEADER, GenerateOptions, GeneratedFile, InvalidCrateName,
+    ModelRequirements, RootModule, SplitOptions, SplitOutput,
+};
 use tracing::info;
 
 /// Generates Rust files from an OpenAPI specification.
@@ -42,4 +45,16 @@ pub fn generate(spec: &str) -> Result<Vec<GeneratedFile>, Error> {
 pub fn generate_with(spec: &str, options: GenerateOptions) -> Result<Vec<GeneratedFile>, Error> {
     info!("parsing OpenAPI document");
     parse::generate_api(spec, options)
+}
+
+/// Generates a models crate and a client crate from an OpenAPI
+/// specification.
+///
+/// # Errors
+///
+/// Returns an error if the specification cannot be parsed, validated, or rendered.
+#[tracing::instrument(err)]
+pub fn generate_split(spec: &str, options: &SplitOptions) -> Result<SplitOutput, Error> {
+    info!("parsing OpenAPI document");
+    parse::generate_split_api(spec, options)
 }

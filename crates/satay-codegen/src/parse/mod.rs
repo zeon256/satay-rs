@@ -6,6 +6,7 @@ use normalize::NormalizeError;
 use satay_codegen_rust::Error as BackendError;
 use satay_codegen_rust::GenerateOptions;
 use satay_codegen_rust::GeneratedFile;
+use satay_codegen_rust::{SplitOptions, SplitOutput};
 
 mod diagnostic;
 mod helpers;
@@ -39,14 +40,23 @@ pub(crate) fn generate_api(
     options: GenerateOptions,
 ) -> Result<Vec<GeneratedFile>, Error> {
     let api = normalize_api(spec)?;
-    match satay_codegen_rust::generate(&api, options) {
-        Ok(files) => Ok(files),
-        Err(BackendError::Rust(error)) => Err(Error::Validation(error.into())),
-        Err(BackendError::Frontend(error)) => match diagnostic::try_restore(error) {
-            Ok(error) => Err(Error::Validation(error)),
-            Err(kind) => Err(Error::Internal {
+    satay_codegen_rust::generate(&api, options).map_err(backend_error)
+}
+
+/// Like [`generate_api`], but renders separate models and client crates.
+pub(crate) fn generate_split_api(spec: &str, options: &SplitOptions) -> Result<SplitOutput, Error> {
+    let api = normalize_api(spec)?;
+    satay_codegen_rust::generate_split(&api, options).map_err(backend_error)
+}
+
+fn backend_error(error: BackendError) -> Error {
+    match error {
+        BackendError::Rust(error) => Error::Validation(error.into()),
+        BackendError::Frontend(error) => match diagnostic::try_restore(error) {
+            Ok(error) => Error::Validation(error),
+            Err(kind) => Error::Internal {
                 message: format!("unrepresentable semantic diagnostic: {kind:?}"),
-            }),
+            },
         },
     }
 }

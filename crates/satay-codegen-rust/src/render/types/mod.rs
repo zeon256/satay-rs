@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::model::{Api, Component, ComponentKind};
+use crate::model::{Api, Component, ComponentKind, TypeRef};
 use syn::Item;
 
 mod constrained;
@@ -9,7 +9,24 @@ mod ranges;
 pub(super) mod structs;
 mod unions;
 
-pub(super) fn render_types_file(api: &Api) -> syn::File {
+/// Cargo features the generated models are compiled under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModelFeatures {
+    /// Single-crate output: the user's crate exposes `serde` and `json`, and
+    /// JSON-only runtime modules are gated on both.
+    SerdeAndJson,
+    /// Models crate output: only `serde`, which also enables the runtime's
+    /// JSON support when a model needs it.
+    Serde,
+}
+
+pub(crate) struct TypesFile {
+    pub(crate) file: syn::File,
+    /// Whether a field decodes through `satay_runtime::treat_error_as_none`.
+    pub(crate) treat_error_as_none: bool,
+}
+
+pub(super) fn render_types_file(api: &Api, features: ModelFeatures) -> TypesFile {
     let mut items = vec![];
     let has_enum = api
         .components
@@ -50,34 +67,51 @@ pub(super) fn render_types_file(api: &Api) -> syn::File {
         )));
     }
 
-    for (offset, import) in serde_use_items(&runtime_serde_imports)
+    let treat_error_as_none = runtime_serde_imports.contains(TREAT_ERROR_AS_NONE)
+        || api
+            .components
+            .iter()
+            .any(|component| match &component.kind {
+                ComponentKind::Struct(fields) => fields.iter().any(|field| {
+                    field.treat_error_as_none
+                        && matches!(field.ty.non_option(), TypeRef::Coordinates(_))
+                }),
+                _ => false,
+            });
+    for (offset, import) in serde_use_items(&runtime_serde_imports, features)
         .into_iter()
         .enumerate()
     {
         items.insert(std_use_count + offset, import);
     }
 
-    syn::File {
-        shebang: None,
-        attrs: vec![],
-        items,
+    TypesFile {
+        file: syn::File {
+            shebang: None,
+            attrs: vec![],
+            items,
+        },
+        treat_error_as_none,
     }
 }
+
+const TREAT_ERROR_AS_NONE: &str = "satay_runtime::treat_error_as_none";
 
 /// Renders the collected runtime serde module imports as cfg-gated `use`
 /// items so call sites and attribute strings stay short enough for the
 /// `minimal_imports` lint. Aliased `option` submodules emit standalone
 /// imports; plain leaves are grouped per runtime parent module.
-fn serde_use_items(imports: &BTreeSet<String>) -> Vec<Item> {
-    fn cfg_attr(import: &str) -> &'static str {
+fn serde_use_items(imports: &BTreeSet<String>, features: ModelFeatures) -> Vec<Item> {
+    let cfg_attr = |import: &str| -> &'static str {
         // `treat_error_as_none` is `json`-gated in satay-runtime; every other
-        // serde module is `serde`-gated.
-        if import == "satay_runtime::treat_error_as_none" {
+        // serde module is `serde`-gated. A models crate turns on the
+        // runtime's `json` from its own `serde` feature instead.
+        if import == TREAT_ERROR_AS_NONE && features == ModelFeatures::SerdeAndJson {
             r#"#[cfg(all(feature = "serde", feature = "json"))]"#
         } else {
             r#"#[cfg(feature = "serde")]"#
         }
-    }
+    };
 
     let mut use_items = vec![];
     let mut aliased = vec![];
@@ -85,8 +119,8 @@ fn serde_use_items(imports: &BTreeSet<String>) -> Vec<Item> {
     for import in imports {
         if let Some((path, alias)) = import.split_once(" as ") {
             aliased.push(format!(r"{} use {path} as {alias};", cfg_attr(import)));
-        } else if *import == "satay_runtime::treat_error_as_none" {
-            // Never grouped with `serde`-gated siblings: its cfg differs.
+        } else if *import == TREAT_ERROR_AS_NONE {
+            // Never grouped with `serde`-gated siblings: its cfg may differ.
             use_items.push(format!(r"{} use {import};", cfg_attr(import)));
         } else if let Some((parent, leaf)) = import.rsplit_once("::") {
             plain.entry(parent).or_default().insert(leaf);

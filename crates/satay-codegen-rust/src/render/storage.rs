@@ -159,7 +159,9 @@ impl StorageGenerics {
                         .params
                         .push(parse_quote!(#storage: satay_runtime::StringStorage));
                     let name = item.sig.ident.to_string();
-                    if name.starts_with("encode_") || name.starts_with("decode_") {
+                    if (name.starts_with("encode_") || name.starts_with("decode_"))
+                        && !name.ends_with("_parts")
+                    {
                         codec_bounds(&mut item.sig.generics, storage);
                     }
                 }

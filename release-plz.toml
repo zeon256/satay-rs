@@ -36,3 +36,12 @@ name = "satay-ureq"
 
 [[package]]
 name = "satay-cli"
+
+# Generated `satay generate --split` fixture; never published.
+[[package]]
+name = "satay-split-fixture-models"
+release = false
+
+[[package]]
+name = "satay-split-fixture-client"
+release = false
