@@ -1,0 +1,138 @@
+use satay_codegen::{ClientRequirements, ModelRequirements, SplitOptions};
+use toml_edit::{DocumentMut, Value};
+
+use crate::manifest::{RUNTIME_VERSION, RUST_VERSION, client, models};
+
+fn parse(manifest: &str) -> DocumentMut {
+    manifest.parse().expect("manifest is valid TOML")
+}
+
+fn feature_list(doc: &DocumentMut, feature: &str) -> Vec<String> {
+    doc["features"][feature]
+        .as_array()
+        .expect("feature array")
+        .iter()
+        .map(|entry| entry.as_str().expect("string feature").to_owned())
+        .collect()
+}
+
+#[test]
+fn models_manifest_reflects_requirements_and_runtime_source() {
+    let options = SplitOptions::new("pets").expect("valid package name");
+
+    let minimal = parse(&models(&options, ModelRequirements::default(), None));
+    assert_eq!(
+        minimal["package"]["rust-version"].as_str(),
+        Some(RUST_VERSION)
+    );
+    assert_eq!(
+        feature_list(&minimal, "serde"),
+        ["dep:serde", "satay-runtime/serde"]
+    );
+    let runtime = minimal["dependencies"]["satay-runtime"]
+        .as_inline_table()
+        .expect("inline runtime dep");
+    assert_eq!(
+        runtime.get("version").and_then(Value::as_str),
+        Some(RUNTIME_VERSION)
+    );
+    assert_eq!(
+        runtime.get("default-features").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert!(runtime.get("features").is_none());
+    assert!(minimal["dependencies"].get("nutype").is_none());
+    assert!(minimal["dependencies"].get("regex").is_none());
+
+    let mut nutype_only = ModelRequirements::default();
+    nutype_only.nutype = true;
+    let doc = parse(&models(&options, nutype_only, None));
+    assert!(doc["dependencies"].get("nutype").is_some());
+    assert!(doc["dependencies"].get("regex").is_none());
+
+    let mut with_regex = ModelRequirements::default();
+    with_regex.nutype = true;
+    with_regex.regex = true;
+    let doc = parse(&models(&options, with_regex, None));
+    let nutype_features = doc["dependencies"]["nutype"]["features"]
+        .as_array()
+        .expect("nutype features")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(nutype_features, ["regex", "serde"]);
+    assert_eq!(doc["dependencies"]["regex"].as_str(), Some("1"));
+
+    let mut lossy_only = ModelRequirements::default();
+    lossy_only.treat_error_as_none = true;
+    let doc = parse(&models(&options, lossy_only, Some("../satay-runtime")));
+    assert_eq!(
+        feature_list(&doc, "serde"),
+        ["dep:serde", "satay-runtime/json", "satay-runtime/serde"]
+    );
+    assert_eq!(
+        doc["dependencies"]["satay-runtime"]["path"].as_str(),
+        Some("../satay-runtime")
+    );
+    assert!(
+        doc["dependencies"]["satay-runtime"]
+            .as_inline_table()
+            .expect("inline runtime dep")
+            .get("features")
+            .is_none()
+    );
+
+    let mut json_and_lossy = ModelRequirements::default();
+    json_and_lossy.json_value = true;
+    json_and_lossy.treat_error_as_none = true;
+    let doc = parse(&models(&options, json_and_lossy, None));
+    assert_eq!(
+        feature_list(&doc, "serde"),
+        ["dep:serde", "satay-runtime/serde"]
+    );
+    let runtime_features = doc["dependencies"]["satay-runtime"]["features"]
+        .as_array()
+        .expect("runtime features")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(runtime_features, ["json"]);
+}
+
+#[test]
+fn client_manifest_enables_runtime_json_only_when_needed() {
+    let options = SplitOptions::new("pets").expect("valid package name");
+
+    let plain = parse(&client(&options, ClientRequirements::default(), None));
+    assert_eq!(
+        feature_list(&plain, "serde"),
+        ["pets-models/serde", "satay-runtime/serde"]
+    );
+    assert_eq!(
+        feature_list(&plain, "json"),
+        ["serde", "dep:serde", "satay-runtime/json"]
+    );
+    assert!(
+        plain["dependencies"]["satay-runtime"]
+            .as_inline_table()
+            .expect("inline runtime dep")
+            .get("features")
+            .is_none()
+    );
+
+    let mut with_json_value = ClientRequirements::default();
+    with_json_value.json_value = true;
+    let tricky_path = "../satay-\"runtime\"\npath";
+    let doc = parse(&client(&options, with_json_value, Some(tricky_path)));
+    assert_eq!(
+        doc["dependencies"]["satay-runtime"]["path"].as_str(),
+        Some(tricky_path)
+    );
+    let runtime_features = doc["dependencies"]["satay-runtime"]["features"]
+        .as_array()
+        .expect("runtime features")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(runtime_features, ["json"]);
+}

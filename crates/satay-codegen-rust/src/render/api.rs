@@ -143,6 +143,13 @@ fn render_api_impl(api: &Api) -> syn::ItemImpl {
         .map(render_group_accessor)
         .collect::<Vec<_>>();
     let apply_api_keys = render_apply_api_keys_body(api);
+    // Without header API keys `apply` never fails; it keeps the `Result` so
+    // every generated client calls it the same way.
+    let allow_infallible_apply = (!api
+        .api_key_security_schemes
+        .iter()
+        .any(|scheme| scheme.location == ApiKeyLocation::Header))
+    .then(|| quote!(#[allow(clippy::unnecessary_wraps)]));
 
     parse_quote!(
         impl Api {
@@ -162,6 +169,7 @@ fn render_api_impl(api: &Api) -> syn::ItemImpl {
 
             #(#group_accessors)*
 
+            #allow_infallible_apply
             fn apply<B>(&self, parts: &mut satay_runtime::RequestParts<B>) -> Result<(), satay_runtime::Error> {
                 #apply_api_keys
                 if self.base_url.is_empty() {

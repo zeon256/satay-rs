@@ -1,14 +1,19 @@
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command as ProcessCommand, ExitStatus};
 
 use argh::FromArgs;
-use satay_codegen::RootModule;
+use satay_codegen::{GENERATED_HEADER, GeneratedFile, InvalidCrateName, RootModule, SplitOptions};
 use tracing::{error, info, instrument};
 use tracing_subscriber::EnvFilter;
+
+mod manifest;
+#[cfg(test)]
+mod manifest_tests;
 
 /// Satay command line interface.
 #[derive(Debug, FromArgs)]
@@ -27,12 +32,14 @@ enum CliCommand {
 /// Generate Rust client code from an `OpenAPI` document.
 #[derive(Debug, FromArgs)]
 #[argh(subcommand, name = "generate")]
+#[allow(clippy::struct_excessive_bools)] // independent command-line switches
 struct GenerateCommand {
     /// openAPI YAML or JSON input path.
     #[argh(option, short = 'i')]
     input: PathBuf,
 
-    /// output directory for generated Rust modules.
+    /// output directory for generated Rust modules, or for the generated
+    /// packages with `--split`.
     #[argh(option, short = 'o')]
     output: PathBuf,
 
@@ -43,10 +50,38 @@ struct GenerateCommand {
     /// write the root module as `lib.rs` instead of `mod.rs`.
     #[argh(switch)]
     lib: bool,
+
+    /// generate `<name>-models` and `<name>-client` packages instead of a
+    /// single module tree.
+    #[argh(switch)]
+    split: bool,
+
+    /// base package name for `--split`.
+    #[argh(option)]
+    name: Option<String>,
+
+    /// path written verbatim as the `satay-runtime` dependency of `--split`
+    /// manifests instead of the crates.io version.
+    #[argh(option)]
+    runtime_path: Option<String>,
+
+    /// overwrite existing `Cargo.toml` files of `--split` packages.
+    #[argh(switch)]
+    force: bool,
+
+    /// delete previously generated files that this run no longer produces.
+    #[argh(switch)]
+    prune: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
+    #[error("{0}")]
+    Usage(&'static str),
+
+    #[error(transparent)]
+    InvalidName(#[from] InvalidCrateName),
+
     #[error("failed to read `{}`: {source}", path.display())]
     ReadInput {
         path: PathBuf,
@@ -66,6 +101,13 @@ enum Error {
 
     #[error("failed to write `{}`: {source}", path.display())]
     WriteOutput {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("failed to prune `{}`: {source}", path.display())]
+    Prune {
         path: PathBuf,
         #[source]
         source: io::Error,
@@ -96,61 +138,206 @@ fn main() {
 #[instrument(err)]
 fn run(args: Args) -> Result<(), Error> {
     match args.command {
-        CliCommand::Generate(command) => generate(
-            &command.input,
-            &command.output,
-            command.rustfmt,
-            command.lib,
-        ),
+        CliCommand::Generate(command) => {
+            if command.split {
+                generate_split(&command)
+            } else {
+                generate(&command)
+            }
+        }
     }
 }
 
-#[instrument(fields(input = %input.display(), output = %output.display(), rustfmt = rustfmt, lib = lib), err)]
-fn generate(input: &Path, output: &Path, rustfmt: bool, lib: bool) -> Result<(), Error> {
-    info!("reading input file");
-    let spec = fs::read_to_string(input).map_err(|source| Error::ReadInput {
-        path: input.to_owned(),
-        source,
-    })?;
+#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()), err)]
+fn generate(command: &GenerateCommand) -> Result<(), Error> {
+    if command.name.is_some() || command.runtime_path.is_some() || command.force {
+        return Err(Error::Usage(
+            "`--name`, `--runtime-path` and `--force` require `--split`",
+        ));
+    }
+    let spec = read_spec(&command.input)?;
     info!("generating client code");
     let options = satay_codegen::GenerateOptions {
-        root_module: if lib {
+        root_module: if command.lib {
             RootModule::LibRs
         } else {
             RootModule::ModRs
         },
     };
     let files = satay_codegen::generate_with(&spec, options)?;
+    write_sources(&command.output, &files, command)?;
+    info!("done");
+    Ok(())
+}
 
-    let mut rustfmt_files = vec![];
+#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()), err)]
+fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
+    if command.lib {
+        return Err(Error::Usage(
+            "`--lib` cannot be combined with `--split`: split packages always use `lib.rs`",
+        ));
+    }
+    let Some(name) = &command.name else {
+        return Err(Error::Usage("`--split` requires `--name`"));
+    };
+    let options = SplitOptions::new(name.as_str())?;
+    let spec = read_spec(&command.input)?;
+    info!("generating models and client crates");
+    let output = satay_codegen::generate_split(&spec, &options)?;
 
-    for file in &files {
-        let path = output.join(&file.relative_path);
+    let runtime_path = command.runtime_path.as_deref();
+    let models_dir = command.output.join(options.models_package());
+    let client_dir = command.output.join(options.client_package());
+    write_manifest(
+        &models_dir,
+        &manifest::models(&options, output.model_requirements, runtime_path),
+        command.force,
+    )?;
+    write_manifest(
+        &client_dir,
+        &manifest::client(&options, output.client_requirements, runtime_path),
+        command.force,
+    )?;
+    write_sources(&models_dir.join("src"), &output.models, command)?;
+    write_sources(&client_dir.join("src"), &output.client, command)?;
+    info!("done");
+    Ok(())
+}
+
+fn read_spec(input: &Path) -> Result<String, Error> {
+    info!("reading input file");
+    fs::read_to_string(input).map_err(|source| Error::ReadInput {
+        path: input.to_owned(),
+        source,
+    })
+}
+
+/// Writes a scaffolded manifest unless one exists and `force` is off.
+#[instrument(skip(contents), fields(dir = %dir.display()), err)]
+fn write_manifest(dir: &Path, contents: &str, force: bool) -> Result<(), Error> {
+    let path = dir.join("Cargo.toml");
+    if !force && path.exists() {
+        info!(
+            path = %path.display(),
+            "keeping existing manifest; pass `--force` to overwrite"
+        );
+        return Ok(());
+    }
+    create_dir_all(dir)?;
+    info!(path = %path.display(), "writing manifest");
+    fs::write(&path, contents).map_err(|source| Error::WriteOutput { path, source })
+}
+
+/// Writes generated files under `root`, then formats and prunes as requested.
+fn write_sources(
+    root: &Path,
+    files: &[GeneratedFile],
+    command: &GenerateCommand,
+) -> Result<(), Error> {
+    let mut written = BTreeSet::new();
+    for file in files {
+        let path = root.join(&file.relative_path);
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|source| Error::CreateDir {
-                path: parent.to_owned(),
-                source,
-            })?;
+            create_dir_all(parent)?;
         }
         info!(path = %path.display(), "writing output file");
         fs::write(&path, &file.contents).map_err(|source| Error::WriteOutput {
             path: path.clone(),
             source,
         })?;
-        if rustfmt {
-            rustfmt_files.push(path);
-        }
+        written.insert(path);
     }
 
-    if !rustfmt_files.is_empty() {
+    if command.rustfmt {
         info!("running rustfmt");
-        for path in &rustfmt_files {
+        for path in &written {
             run_rustfmt(path)?;
         }
     }
 
-    info!("done");
+    if command.prune {
+        prune(root, &written)?;
+    }
     Ok(())
+}
+
+fn create_dir_all(path: &Path) -> Result<(), Error> {
+    fs::create_dir_all(path).map_err(|source| Error::CreateDir {
+        path: path.to_owned(),
+        source,
+    })
+}
+
+/// Deletes `.rs` files under `root` that start with the generated header but
+/// were not written by this run, then removes directories left empty.
+/// Files without the header are never touched.
+#[instrument(skip(written), fields(root = %root.display()), err)]
+fn prune(root: &Path, written: &BTreeSet<PathBuf>) -> Result<(), Error> {
+    let mut stale = vec![];
+    collect_stale(root, written, &mut stale)?;
+    for path in stale {
+        info!(path = %path.display(), "removing stale generated file");
+        fs::remove_file(&path).map_err(|source| prune_error(&path, source))?;
+
+        let mut dir = path.parent();
+        while let Some(current) = dir
+            && current != root
+        {
+            let mut entries =
+                fs::read_dir(current).map_err(|source| prune_error(current, source))?;
+            if entries.next().is_some() {
+                break;
+            }
+            fs::remove_dir(current).map_err(|source| prune_error(current, source))?;
+            dir = current.parent();
+        }
+    }
+    Ok(())
+}
+
+fn collect_stale(
+    dir: &Path,
+    written: &BTreeSet<PathBuf>,
+    stale: &mut Vec<PathBuf>,
+) -> Result<(), Error> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(source) if source.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(source) => return Err(prune_error(dir, source)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|source| prune_error(dir, source))?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|source| prune_error(&path, source))?;
+        if file_type.is_dir() {
+            collect_stale(&path, written, stale)?;
+        } else if file_type.is_file()
+            && path.extension().is_some_and(|extension| extension == "rs")
+            && !written.contains(&path)
+            && is_generated(&path)?
+        {
+            stale.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn is_generated(path: &Path) -> Result<bool, Error> {
+    let file = fs::File::open(path).map_err(|source| prune_error(path, source))?;
+    let mut first_line = String::new();
+    BufReader::new(file)
+        .read_line(&mut first_line)
+        .map_err(|source| prune_error(path, source))?;
+    Ok(first_line.trim_end() == GENERATED_HEADER)
+}
+
+fn prune_error(path: &Path, source: io::Error) -> Error {
+    Error::Prune {
+        path: path.to_owned(),
+        source,
+    }
 }
 
 #[instrument(fields(path = %path.display()), err)]

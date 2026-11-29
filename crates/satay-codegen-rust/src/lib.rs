@@ -34,10 +34,16 @@ mod ident;
 mod lower;
 mod model;
 mod render;
+mod split;
+#[cfg(test)]
+mod split_tests;
 
 pub use error::Error;
 pub use lower::error::ValidationError;
-pub use render::GeneratedFile;
+pub use render::{GENERATED_HEADER, GeneratedFile};
+pub use split::{
+    ClientRequirements, InvalidCrateName, ModelRequirements, SplitOptions, SplitOutput,
+};
 use tracing::info;
 
 /// Which root module file to emit at the output directory root.
@@ -80,4 +86,26 @@ pub fn generate(
         "lowered semantic IR"
     );
     Ok(render::render_api(&model, options))
+}
+
+/// Validates, lowers, and renders separate models and client crates from a
+/// semantic IR graph.
+///
+/// The client refers to models through the `<name>_models` crate and
+/// re-exports it as `types`, so generated client paths match single-crate
+/// output.
+///
+/// # Errors
+///
+/// Returns an error if the graph cannot be lowered to Rust, or carries a
+/// retained semantic diagnostic.
+#[tracing::instrument(err)]
+pub fn generate_split(api: &satay_ir::Api, options: &SplitOptions) -> Result<SplitOutput, Error> {
+    let model = lower::lower_model(api)?;
+    info!(
+        components = model.components.len(),
+        operations = model.operations.len(),
+        "lowered semantic IR"
+    );
+    Ok(render::render_split(&model, options))
 }

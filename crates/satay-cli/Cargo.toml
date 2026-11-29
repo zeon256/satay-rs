@@ -17,5 +17,9 @@ path = "src/main.rs"
 argh.workspace = true
 satay-codegen.workspace = true
 thiserror.workspace = true
+toml_edit.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

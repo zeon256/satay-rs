@@ -58,7 +58,7 @@ fn render_header_statements(operation: &Operation) -> Vec<syn::Stmt> {
         let content_type = lit_str(&body.content_type);
         let insert: syn::Stmt = parse_quote!(
             headers.insert(
-                http::header::CONTENT_TYPE,
+                http::HeaderName::from_static("content-type"),
                 http::HeaderValue::from_static(#content_type),
             );
         );

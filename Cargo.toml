@@ -17,6 +17,8 @@ members = [
   "examples/reqwest-manual",
   "examples/tungstenite-ws",
   "examples/ureq",
+  "tests/fixtures/split/satay-split-fixture-client",
+  "tests/fixtures/split/satay-split-fixture-models",
 ]
 default-members = [
   "crates/satay-cli",
@@ -32,6 +34,8 @@ default-members = [
   "examples/reqwest-manual",
   "examples/tungstenite-ws",
   "examples/ureq",
+  "tests/fixtures/split/satay-split-fixture-client",
+  "tests/fixtures/split/satay-split-fixture-models",
 ]
 
 [workspace.package]
@@ -84,6 +88,7 @@ tempfile = "3"
 thiserror = "2"
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = "1.52.1"
+toml_edit = "0.25"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"

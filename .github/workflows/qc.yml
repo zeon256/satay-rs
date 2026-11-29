@@ -239,6 +239,12 @@ jobs:
         run: |
           cargo run -p satay-storage --example bumpalo
           cargo run -p satay-storage --example hash_map
+      - name: Check split fixture feature combinations
+        if: contains(fromJSON(needs.changes.outputs.packages), 'satay-split-fixture-client')
+        run: |
+          cargo check -p satay-split-fixture-models --no-default-features
+          cargo check -p satay-split-fixture-client --no-default-features
+          cargo check -p satay-split-fixture-client --no-default-features --features serde
 
   result:
     name: QC Result
