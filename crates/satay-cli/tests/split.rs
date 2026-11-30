@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const NAME: &str = "satay-split-fixture";
-/// `satay-runtime` relative to each committed fixture package.
+/// `satay-model` relative to the committed models fixture package.
+const MODEL_PATH: &str = "../../../../crates/satay-model";
+/// `satay-runtime` relative to the committed client fixture package.
 const RUNTIME_PATH: &str = "../../../../crates/satay-runtime";
 
 fn workspace_root() -> PathBuf {
@@ -17,6 +19,7 @@ fn workspace_root() -> PathBuf {
 fn generate(output: &Path, extra_args: &[&str]) {
     let output_status = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args(["generate", "--split", "--name", NAME, "--rustfmt"])
+        .args(["--model-path", MODEL_PATH])
         .args(["--runtime-path", RUNTIME_PATH])
         .arg("-i")
         .arg(workspace_root().join("tests/fixtures/split.yaml"))
@@ -73,8 +76,8 @@ fn committed_fixture_matches_generator() {
     let fresh = generated_tree(temp.path());
     let regenerate = format!(
         "regenerate with `cargo run -p satay-cli -- generate -i tests/fixtures/split.yaml \
-         -o tests/fixtures/split --split --name {NAME} --runtime-path {RUNTIME_PATH} \
-         --rustfmt --force --prune`"
+         -o tests/fixtures/split --split --name {NAME} --model-path {MODEL_PATH} \
+         --runtime-path {RUNTIME_PATH} --rustfmt --force --prune`"
     );
     assert_eq!(
         committed.keys().collect::<Vec<_>>(),
@@ -136,6 +139,7 @@ fn cli_rejects_invalid_split_flag_combinations() {
     let spec = workspace_root().join("tests/fixtures/split.yaml");
     let cases: &[&[&str]] = &[
         &["--name", "pets"],
+        &["--model-path", "../satay-model"],
         &["--runtime-path", "../satay-runtime"],
         &["--force"],
         &["--split"],
@@ -213,6 +217,217 @@ paths:
         client_manifest.contains("features = [\"json\"]"),
         "client manifest should enable runtime json for operation JsonValue: {client_manifest}"
     );
+}
+
+fn generate_split_spec(name: &str, spec: &str, out: &Path, extra_args: &[&str]) {
+    let spec_path = out.join(format!("{name}.yaml"));
+    fs::create_dir_all(out).expect("create output dir");
+    fs::write(&spec_path, spec).expect("write spec");
+    let status = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args(["generate", "--split", "--name", name])
+        .arg("-i")
+        .arg(&spec_path)
+        .arg("-o")
+        .arg(out)
+        .args(extra_args)
+        .output()
+        .expect("run satay generate");
+    assert!(
+        status.status.success(),
+        "satay generate failed: {}\n{}",
+        status.status,
+        String::from_utf8_lossy(&status.stderr)
+    );
+}
+
+#[test]
+fn uri_format_enables_url_feature_only_where_used() {
+    // Model-only URI enables `satay-model/url`, not `satay-runtime/url`.
+    let model_only = tempfile::tempdir().expect("create temp dir");
+    generate_split_spec(
+        "model-links",
+        "\
+openapi: 3.1.0
+info:
+  title: Model Links API
+  version: 1.0.0
+paths:
+  /links:
+    get:
+      operationId: getLinks
+      responses:
+        '200':
+          description: Links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+components:
+  schemas:
+    Link:
+      type: object
+      required: [href]
+      properties:
+        href:
+          type: string
+          format: uri
+",
+        model_only.path(),
+        &[],
+    );
+    let models_manifest =
+        fs::read_to_string(model_only.path().join("model-links-models/Cargo.toml"))
+            .expect("read models manifest");
+    let client_manifest =
+        fs::read_to_string(model_only.path().join("model-links-client/Cargo.toml"))
+            .expect("read client manifest");
+    assert!(
+        models_manifest.contains("features = [\"url\"]"),
+        "models manifest should enable satay-model url: {models_manifest}"
+    );
+    assert!(
+        !client_manifest.contains("features = [\"url\"]"),
+        "client manifest should not enable satay-runtime url: {client_manifest}"
+    );
+
+    // Operation-only URI enables `satay-runtime/url`, not `satay-model/url`.
+    let op_only = tempfile::tempdir().expect("create temp dir");
+    generate_split_spec(
+        "op-links",
+        "\
+openapi: 3.1.0
+info:
+  title: Op Links API
+  version: 1.0.0
+paths:
+  /links:
+    get:
+      operationId: getLinks
+      parameters:
+        - name: target
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+      responses:
+        '204':
+          description: No content
+",
+        op_only.path(),
+        &[],
+    );
+    let models_manifest = fs::read_to_string(op_only.path().join("op-links-models/Cargo.toml"))
+        .expect("read models manifest");
+    let client_manifest = fs::read_to_string(op_only.path().join("op-links-client/Cargo.toml"))
+        .expect("read client manifest");
+    assert!(
+        !models_manifest.contains("features = [\"url\"]"),
+        "models manifest should not enable satay-model url: {models_manifest}"
+    );
+    assert!(
+        client_manifest.contains("features = [\"url\"]"),
+        "client manifest should enable satay-runtime url: {client_manifest}"
+    );
+}
+
+#[test]
+fn split_uri_crate_pair_compiles_across_features() {
+    let compiled = tempfile::tempdir().expect("create temp dir");
+    let model_crate_path = workspace_root().join("crates/satay-model");
+    let runtime_crate_path = workspace_root().join("crates/satay-runtime");
+    generate_split_spec(
+        "uri-pair",
+        "\
+openapi: 3.1.0
+info:
+  title: URI Pair API
+  version: 1.0.0
+paths:
+  /links:
+    get:
+      operationId: getLinks
+      parameters:
+        - name: target
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uri
+      responses:
+        '200':
+          description: Links
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Links'
+components:
+  schemas:
+    Links:
+      type: object
+      required: [href, related]
+      properties:
+        href:
+          type: string
+          format: uri
+        related:
+          type: array
+          items:
+            type: string
+            format: uri
+        lenient:
+          type: string
+          format: uri
+          x-satay:
+            treat-error-as-none: true
+        sentinel:
+          type: string
+          format: uri
+          x-satay:
+            none-if: ['']
+",
+        compiled.path(),
+        &[
+            "--model-path",
+            model_crate_path.to_str().expect("utf8 model path"),
+            "--runtime-path",
+            runtime_crate_path.to_str().expect("utf8 runtime path"),
+        ],
+    );
+    fs::write(
+        compiled.path().join("Cargo.toml"),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"uri-pair-models\", \"uri-pair-client\"]\n",
+    )
+    .expect("write temp workspace manifest");
+    fs::copy(
+        workspace_root().join("Cargo.lock"),
+        compiled.path().join("Cargo.lock"),
+    )
+    .expect("copy workspace Cargo.lock");
+
+    let target_dir = workspace_root().join("target/generated-tests");
+    let checks: &[&[&str]] = &[
+        &["-p", "uri-pair-models", "--no-default-features"],
+        &["-p", "uri-pair-models"],
+        &["-p", "uri-pair-client", "--no-default-features"],
+        &["-p", "uri-pair-client"],
+    ];
+    for args in checks {
+        let output = Command::new(env!("CARGO"))
+            .arg("check")
+            .arg("--offline")
+            .arg("--quiet")
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .args(*args)
+            .current_dir(compiled.path())
+            .output()
+            .expect("run cargo check on split URI pair");
+        assert!(
+            output.status.success(),
+            "cargo check {args:?} failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[test]

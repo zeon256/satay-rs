@@ -9,9 +9,9 @@
 )]
 
 #[cfg(feature = "serde")]
-use satay_runtime::serde_string;
+use satay_model::serde_string;
 #[cfg(feature = "serde")]
-use satay_runtime::treat_error_as_none;
+use satay_model::treat_error_as_none;
 use std::collections::BTreeMap;
 use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,7 +57,7 @@ pub struct PetTag(String);
         deserialize = "S: serde::Deserialize<'de>"
     ))
 )]
-pub struct Checkup<S: satay_runtime::StringStorage = String> {
+pub struct Checkup<S: satay_model::StringStorage = String> {
     pub clinic: S,
     #[cfg_attr(
         feature = "serde",
@@ -79,7 +79,7 @@ pub struct Checkup<S: satay_runtime::StringStorage = String> {
         deserialize = "S: serde::de::DeserializeOwned"
     ))
 )]
-pub struct Pet<S: satay_runtime::StringStorage = String> {
+pub struct Pet<S: satay_model::StringStorage = String> {
     pub id: S,
     pub name: PetName,
     pub status: PetStatus,
@@ -103,7 +103,7 @@ pub struct Pet<S: satay_runtime::StringStorage = String> {
         feature = "serde",
         serde(default, skip_serializing_if = "Option::is_none")
     )]
-    pub attributes: Option<BTreeMap<S, satay_runtime::JsonValue>>,
+    pub attributes: Option<BTreeMap<S, satay_model::JsonValue>>,
 }
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -114,7 +114,7 @@ pub struct Pet<S: satay_runtime::StringStorage = String> {
         deserialize = "S: serde::Deserialize<'de>"
     ))
 )]
-pub struct ErrorBody<S: satay_runtime::StringStorage = String> {
+pub struct ErrorBody<S: satay_model::StringStorage = String> {
     pub message: S,
 }
 #[nutype::nutype(

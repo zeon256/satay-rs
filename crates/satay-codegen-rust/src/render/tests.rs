@@ -2,7 +2,7 @@ use super::*;
 use crate::model::{
     ApiGroup, ApiKeyLocation, ApiKeySecurityScheme, Component, ComponentKind, CoordinateCodec,
     CoordinateDelimiter, GroupOperation, HttpMethod, Parameter, ParameterLocation, PathSegment,
-    RequestBody, ResponseCase, ResponseStatus,
+    RequestBody, ResponseCase, ResponseStatus, StringCodec,
 };
 use quote::{ToTokens, quote};
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
@@ -43,7 +43,8 @@ fn render_file_exposes_struct_ast_without_source_comparison() {
         vec![],
     );
 
-    let file = types::render_types_file(&api, ModelFeatures::SerdeAndJson).file;
+    let file =
+        types::render_types_file(&api, ModelFeatures::SerdeAndJson, RuntimeCrate::Runtime).file;
     assert_eq!(file.items.len(), 1);
     let Item::Struct(item) = &file.items[0] else {
         panic!("expected struct item");
@@ -327,6 +328,91 @@ fn render_split_tracks_lossy_coordinates_as_treat_error_as_none() {
 
     assert!(output.model_requirements.treat_error_as_none);
     assert!(!output.model_requirements.json_value);
+    assert!(
+        !output.models[0].contents.contains("satay_runtime"),
+        "split models should not reference satay_runtime:\n{}",
+        output.models[0].contents
+    );
+    assert!(
+        output.models[0]
+            .contents
+            .contains("satay_model::serde_string::pair"),
+        "split models should import from satay_model:\n{}",
+        output.models[0].contents
+    );
+}
+
+#[test]
+fn render_split_tracks_url_requirements_separately_and_uses_satay_model() {
+    let url_ty = TypeRef::ParsedString(StringCodec::Standard(ParseAs::Url));
+    let model_only = Api::new(
+        String::new(),
+        vec![],
+        vec![Component {
+            rust_name: "Link".to_owned(),
+            description: None,
+            kind: ComponentKind::Struct(vec![Field {
+                wire_name: "href".to_owned(),
+                identifier_words: None,
+                rust_name: "href".to_owned(),
+                description: None,
+                ty: url_ty.clone(),
+                required: true,
+                treat_error_as_none: false,
+                none_if: vec![],
+            }]),
+        }],
+        vec![],
+        vec![],
+        vec![operation_with_body(None)],
+    );
+    let options = SplitOptions::new("links").expect("valid package name");
+    let model_output = render_split(&model_only, &options);
+
+    assert!(model_output.model_requirements.url);
+    assert!(!model_output.client_requirements.url);
+    assert!(
+        model_output.models[0].contents.contains("satay_model::Url"),
+        "split models should reference satay_model::Url:\n{}",
+        model_output.models[0].contents
+    );
+    assert!(
+        !model_output.models[0].contents.contains("satay_runtime"),
+        "split models should not reference satay_runtime:\n{}",
+        model_output.models[0].contents
+    );
+    let single = render_api(&model_only, GenerateOptions::default());
+    let single_types = single
+        .iter()
+        .find(|file| file.relative_path == "types.rs")
+        .expect("single-crate types.rs");
+    assert!(
+        single_types.contents.contains("satay_runtime::Url"),
+        "single-crate types.rs should keep satay_runtime::Url:\n{}",
+        single_types.contents
+    );
+
+    let mut operation = operation_with_body(None);
+    operation.parameters.push(Parameter {
+        wire_name: "target".to_owned(),
+        rust_name: "target".to_owned(),
+        description: None,
+        location: ParameterLocation::Query,
+        ty: url_ty,
+        required: true,
+        default: None,
+    });
+    let op_only = Api::new(
+        String::new(),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
+        vec![operation],
+    );
+    let op_output = render_split(&op_only, &options);
+    assert!(!op_output.model_requirements.url);
+    assert!(op_output.client_requirements.url);
 }
 
 #[test]

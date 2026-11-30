@@ -396,7 +396,7 @@ pub(crate) enum TypeRef {
     Array(Box<TypeRef>),
     /// A JSON object with arbitrary keys, rendered as `BTreeMap<String, V>`.
     Map(Box<TypeRef>),
-    /// Any JSON value, rendered as `satay_runtime::JsonValue`.
+    /// Any JSON value, rendered as `JsonValue` from the target runtime crate.
     JsonValue,
     Range(RangeTypeRef),
     Named(String),
@@ -577,7 +577,7 @@ impl TypeRef {
         }
     }
 
-    /// True when the rendered type spells out `satay_runtime::JsonValue`.
+    /// True when the rendered type spells out `JsonValue`.
     pub(crate) fn contains_json_value(&self) -> bool {
         match self {
             Self::JsonValue => true,
@@ -593,6 +593,25 @@ impl TypeRef {
             | Self::F32
             | Self::F64
             | Self::Bool
+            | Self::Range(_)
+            | Self::Named(_) => false,
+        }
+    }
+
+    /// True when the rendered type spells out `Url`.
+    pub(crate) fn contains_url(&self) -> bool {
+        match self {
+            Self::ParsedString(codec) => codec.parse_as() == ParseAs::Url,
+            Self::Array(inner) | Self::Map(inner) | Self::Option(inner) => inner.contains_url(),
+            Self::Constrained { inner, .. } => inner.contains_url(),
+            Self::String
+            | Self::Coordinates(_)
+            | Self::ParsedInteger(_)
+            | Self::Integer(_)
+            | Self::F32
+            | Self::F64
+            | Self::Bool
+            | Self::JsonValue
             | Self::Range(_)
             | Self::Named(_) => false,
         }

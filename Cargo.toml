@@ -8,6 +8,7 @@ members = [
   "crates/satay-oas3/crates/roast",
   "crates/satay-oas3/integration-tests",
   "crates/satay-reqwest",
+  "crates/satay-model",
   "crates/satay-runtime",
   "crates/satay-ir",
   "crates/satay-storage",
@@ -25,6 +26,7 @@ default-members = [
   "crates/satay-codegen",
   "crates/satay-codegen-rust",
   "crates/satay-reqwest",
+  "crates/satay-model",
   "crates/satay-runtime",
   "crates/satay-ir",
   "crates/satay-storage",
@@ -74,6 +76,7 @@ reqwest = { version = "0.13", default-features = false }
 satay-codegen = { version = "0.17.7", path = "crates/satay-codegen" }
 satay-codegen-rust = { version = "0.17.7", path = "crates/satay-codegen-rust" }
 satay-ir = { version = "0.17.7", path = "crates/satay-ir" }
+satay-model = { version = "0.17.7", path = "crates/satay-model" }
 satay-reqwest = { version = "0.17.7", path = "crates/satay-reqwest" }
 satay-runtime = { version = "0.17.7", path = "crates/satay-runtime" }
 satay-ureq = { version = "0.17.7", path = "crates/satay-ureq" }

@@ -8,10 +8,10 @@ rust-version = "1.100.0"
 
 [features]
 default = ["serde"]
-serde = ["dep:serde", "satay-runtime/serde"]
+serde = ["dep:serde", "satay-model/serde"]
 
 [dependencies]
 nutype = { version = "0.7", features = ["regex", "serde"] }
 regex = "1"
-satay-runtime = { path = "../../../../crates/satay-runtime", default-features = false, features = ["json"] }
+satay-model = { path = "../../../../crates/satay-model", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"], optional = true }

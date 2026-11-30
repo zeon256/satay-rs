@@ -1941,6 +1941,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "satay-model"
+version = "0.17.7"
+dependencies = [
+ "fast-float2",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.19",
+ "time",
+ "url",
+]
+
+[[package]]
 name = "satay-oas3"
 version = "0.17.7"
 dependencies = [
@@ -1987,14 +1999,12 @@ dependencies = [
 name = "satay-runtime"
 version = "0.17.7"
 dependencies = [
- "fast-float2",
  "http",
+ "satay-model",
  "serde",
  "serde_json",
  "thiserror 2.0.19",
- "time",
  "tracing",
- "url",
 ]
 
 [[package]]
@@ -2013,7 +2023,7 @@ version = "0.1.0"
 dependencies = [
  "nutype",
  "regex",
- "satay-runtime",
+ "satay-model",
  "serde",
 ]
 

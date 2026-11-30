@@ -1,8 +1,14 @@
 use crate::model::{Union, UnionTagStyle, UnionVariant};
+use crate::render::RuntimeCrate;
 
-use super::super::{doc_attrs, ident, lit_str, rust_type};
+use super::super::{doc_attrs, ident, lit_str, rust_type_with};
 
-pub(super) fn render_union(name: &str, description: Option<&str>, union: &Union) -> syn::ItemEnum {
+pub(super) fn render_union(
+    name: &str,
+    description: Option<&str>,
+    union: &Union,
+    runtime: RuntimeCrate,
+) -> syn::ItemEnum {
     let name = ident(name);
     let docs = doc_attrs(description);
     let serde_tag_attr: syn::Attribute = if let Some(tag) = &union.tag
@@ -16,7 +22,7 @@ pub(super) fn render_union(name: &str, description: Option<&str>, union: &Union)
     let variants = union
         .variants
         .iter()
-        .map(render_union_variant)
+        .map(|variant| render_union_variant(variant, runtime))
         .collect::<Vec<_>>();
 
     syn::parse_quote!(
@@ -30,9 +36,9 @@ pub(super) fn render_union(name: &str, description: Option<&str>, union: &Union)
     )
 }
 
-fn render_union_variant(variant: &UnionVariant) -> syn::Variant {
+fn render_union_variant(variant: &UnionVariant, runtime: RuntimeCrate) -> syn::Variant {
     let name = ident(&variant.rust_name);
-    let ty = rust_type(&variant.ty);
+    let ty = rust_type_with(&variant.ty, runtime);
 
     if let Some(tag_value) = &variant.tag_value {
         let tag_value = lit_str(tag_value);

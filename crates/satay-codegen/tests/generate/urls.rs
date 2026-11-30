@@ -65,7 +65,7 @@ components:
     let files = codegen::generate(spec).expect("generate URL fixture");
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();
-    write_manifest(dir, &runtime_path_toml(), false, false);
+    write_manifest_with_url(dir, &runtime_path_toml(), false);
     write_generated_files(&dir.join("src/generated"), &files);
     write_fixture_tests(
         temp.path(),

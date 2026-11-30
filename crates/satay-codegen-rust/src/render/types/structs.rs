@@ -2,11 +2,12 @@ use std::collections::BTreeSet;
 
 use crate::ident::field_ident;
 use crate::model::{BoolStringMapping, CoordinateCodec, CoordinateScalar, Field, TypeRef};
+use crate::render::RuntimeCrate;
 use syn::parse_quote;
 
 use super::super::{
     doc_attrs, ident, lit_str, parse_as_integer_serde_leaf, parse_as_string_serde_leaf,
-    rust_field_type, rust_type,
+    rust_field_type_with, rust_type_with,
 };
 
 pub fn render_struct(
@@ -14,12 +15,13 @@ pub fn render_struct(
     description: Option<&str>,
     fields: &[Field],
     serde: bool,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> syn::ItemStruct {
     let attrs = struct_attrs(description, serde);
     let fields = fields
         .iter()
-        .map(|field| render_struct_field(name, field, serde, imports))
+        .map(|field| render_struct_field(name, field, serde, runtime, imports))
         .collect::<Vec<_>>();
     let name = ident(name);
 
@@ -46,16 +48,18 @@ fn render_struct_field(
     struct_name: &str,
     field: &Field,
     serde: bool,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> syn::Field {
     let rust_name = rust_field_name(field);
     let name = ident(&rust_name);
-    let ty = rust_field_type(
+    let ty = rust_field_type_with(
         &field.ty,
         field.required,
         field.treat_error_as_none || !field.none_if.is_empty(),
+        runtime,
     );
-    let attrs = field_attrs(struct_name, field, serde, imports);
+    let attrs = field_attrs(struct_name, field, serde, runtime, imports);
 
     parse_quote!(#(#attrs)* pub #name: #ty)
 }
@@ -64,6 +68,7 @@ fn field_attrs(
     struct_name: &str,
     field: &Field,
     serde: bool,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> Vec<syn::Attribute> {
     let mut attrs = doc_attrs(field.description.as_deref());
@@ -109,14 +114,14 @@ fn field_attrs(
         serde_attrs.push(quote::quote!(deserialize_with = #deserialize));
         serde_attrs.push(quote::quote!(serialize_with = #serialize));
     } else if field.treat_error_as_none {
-        imports.insert("satay_runtime::treat_error_as_none".to_owned());
+        imports.insert(format!("{}::treat_error_as_none", runtime.as_str()));
         serde_attrs.push(quote::quote!(
             deserialize_with = "treat_error_as_none::deserialize"
         ));
         serde_attrs.push(quote::quote!(
             serialize_with = "treat_error_as_none::serialize"
         ));
-    } else if let Some(module) = parsed_serde_module(field, imports) {
+    } else if let Some(module) = parsed_serde_module(field, runtime, imports) {
         serde_attrs.push(quote::quote!(with = #module));
     }
     if !field.required || field.treat_error_as_none {
@@ -132,6 +137,7 @@ fn field_attrs(
 pub fn render_field_serde_impl(
     name: &str,
     fields: &[Field],
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> Option<syn::ItemImpl> {
     let functions = fields
@@ -141,7 +147,7 @@ pub fn render_field_serde_impl(
                 || bool_string_mapping(field).is_some()
                 || !field.none_if.is_empty()
         })
-        .flat_map(|field| render_field_serde_functions(field, imports))
+        .flat_map(|field| render_field_serde_functions(field, runtime, imports))
         .collect::<Vec<_>>();
     if functions.is_empty() {
         return None;
@@ -158,23 +164,25 @@ pub fn render_field_serde_impl(
 
 fn render_field_serde_functions(
     field: &Field,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
     if let TypeRef::Coordinates(codec) = field.ty.non_option() {
-        render_coordinates_functions(field, codec, imports)
+        render_coordinates_functions(field, codec, runtime, imports)
     } else if bool_string_mapping(field).is_some() {
-        render_bool_string_mapping_functions(field, imports)
+        render_bool_string_mapping_functions(field, runtime, imports)
     } else {
-        render_none_if_functions(field, imports)
+        render_none_if_functions(field, runtime, imports)
     }
 }
 
 fn render_coordinates_functions(
     field: &Field,
     codec: &CoordinateCodec,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    imports.insert("satay_runtime::serde_string::pair".to_owned());
+    imports.insert(format!("{}::serde_string::pair", runtime.as_str()));
     let deserialize_name = ident(&coordinates_deserialize_name(field));
     let serialize_name = ident(&coordinates_serialize_name(field));
     let target = ident(codec.target());
@@ -197,7 +205,7 @@ fn render_coordinates_functions(
         .iter()
         .map(|value| lit_str(value))
         .collect::<Vec<_>>();
-    let deserialize_module = coordinates_deserialize_module(field, imports);
+    let deserialize_module = coordinates_deserialize_module(field, runtime, imports);
     let deserialize: syn::Expr = if field.treat_error_as_none {
         parse_quote!(pair_option::deserialize_lossy(deserializer, #delimiter, #parse))
     } else if none_if.is_empty() {
@@ -276,9 +284,16 @@ fn render_coordinates_functions(
     ]
 }
 
-fn coordinates_deserialize_module(field: &Field, imports: &mut BTreeSet<String>) -> syn::Path {
+fn coordinates_deserialize_module(
+    field: &Field,
+    runtime: RuntimeCrate,
+    imports: &mut BTreeSet<String>,
+) -> syn::Path {
     if !field.required || field.ty.is_option() || field.treat_error_as_none {
-        imports.insert("satay_runtime::serde_string::pair::option as pair_option".to_owned());
+        imports.insert(format!(
+            "{}::serde_string::pair::option as pair_option",
+            runtime.as_str()
+        ));
         parse_quote!(pair_option)
     } else {
         parse_quote!(pair)
@@ -342,19 +357,24 @@ fn coordinates_serialize_name(field: &Field) -> String {
     )
 }
 
-fn render_none_if_functions(field: &Field, imports: &mut BTreeSet<String>) -> [syn::ImplItemFn; 2] {
+fn render_none_if_functions(
+    field: &Field,
+    runtime: RuntimeCrate,
+    imports: &mut BTreeSet<String>,
+) -> [syn::ImplItemFn; 2] {
     let deserialize_name = ident(&none_if_deserialize_name(field));
     let serialize_name = ident(&none_if_serialize_name(field));
-    let inner_ty = rust_type(field.ty.non_option());
+    let inner_ty = rust_type_with(field.ty.non_option(), runtime);
     let leaf = match field.ty.non_option() {
         TypeRef::ParsedString(codec) => parse_as_string_serde_leaf(codec.parse_as()),
         _ => unreachable!("validated none-if field must use string-backed parse-as"),
     };
-    imports.insert(format!("satay_runtime::serde_string::{leaf}"));
+    let rt = runtime.as_str();
+    imports.insert(format!("{rt}::serde_string::{leaf}"));
     let leaf_module = ident(leaf);
     let deserialize_module = if !field.required || field.ty.is_option() {
         imports.insert(format!(
-            "satay_runtime::serde_string::{leaf}::option as {leaf}_option"
+            "{rt}::serde_string::{leaf}::option as {leaf}_option"
         ));
         ident(&format!("{leaf}_option"))
     } else {
@@ -404,17 +424,18 @@ fn render_none_if_functions(field: &Field, imports: &mut BTreeSet<String>) -> [s
 
 fn render_bool_string_mapping_functions(
     field: &Field,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
     let tokens = BoolMappingTokens::new(field);
     if !field.none_if.is_empty() {
-        return render_mapped_bool_none_if_functions(field, &tokens, imports);
+        return render_mapped_bool_none_if_functions(field, &tokens, runtime, imports);
     }
 
     if !field.required || field.ty.is_option() || field.treat_error_as_none {
-        render_optional_mapped_bool_functions(&tokens, field.treat_error_as_none, imports)
+        render_optional_mapped_bool_functions(&tokens, field.treat_error_as_none, runtime, imports)
     } else {
-        render_required_mapped_bool_functions(&tokens, imports)
+        render_required_mapped_bool_functions(&tokens, runtime, imports)
     }
 }
 
@@ -469,9 +490,11 @@ impl BoolMappingTokens {
 fn render_mapped_bool_none_if_functions(
     field: &Field,
     tokens: &BoolMappingTokens,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    imports.insert("satay_runtime::serde_string::as_bool".to_owned());
+    let rt = runtime.as_str();
+    imports.insert(format!("{rt}::serde_string::as_bool"));
     let BoolMappingTokens {
         deserialize_name,
         serialize_name,
@@ -482,7 +505,9 @@ fn render_mapped_bool_none_if_functions(
         unknown_as,
     } = tokens;
     let deserialize_module: syn::Path = if !field.required || field.ty.is_option() {
-        imports.insert("satay_runtime::serde_string::as_bool::option as as_bool_option".to_owned());
+        imports.insert(format!(
+            "{rt}::serde_string::as_bool::option as as_bool_option"
+        ));
         parse_quote!(as_bool_option)
     } else {
         parse_quote!(as_bool)
@@ -541,9 +566,13 @@ fn render_mapped_bool_none_if_functions(
 fn render_optional_mapped_bool_functions(
     tokens: &BoolMappingTokens,
     treat_error_as_none: bool,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    imports.insert("satay_runtime::serde_string::as_bool::option as as_bool_option".to_owned());
+    imports.insert(format!(
+        "{}::serde_string::as_bool::option as as_bool_option",
+        runtime.as_str()
+    ));
     let BoolMappingTokens {
         deserialize_name,
         serialize_name,
@@ -611,9 +640,10 @@ fn render_optional_mapped_bool_functions(
 
 fn render_required_mapped_bool_functions(
     tokens: &BoolMappingTokens,
+    runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    imports.insert("satay_runtime::serde_string::as_bool".to_owned());
+    imports.insert(format!("{}::serde_string::as_bool", runtime.as_str()));
     let BoolMappingTokens {
         deserialize_name,
         serialize_name,
@@ -700,7 +730,11 @@ fn rust_field_name(field: &Field) -> String {
     )
 }
 
-fn parsed_serde_module(field: &Field, imports: &mut BTreeSet<String>) -> Option<syn::LitStr> {
+fn parsed_serde_module(
+    field: &Field,
+    runtime: RuntimeCrate,
+    imports: &mut BTreeSet<String>,
+) -> Option<syn::LitStr> {
     let (parent, leaf) = match field.ty.non_option() {
         TypeRef::ParsedString(codec) => {
             ("serde_string", parse_as_string_serde_leaf(codec.parse_as()))
@@ -710,7 +744,7 @@ fn parsed_serde_module(field: &Field, imports: &mut BTreeSet<String>) -> Option<
         }
         _ => return None,
     };
-    imports.insert(format!("satay_runtime::{parent}"));
+    imports.insert(format!("{}::{parent}", runtime.as_str()));
     let module = if !field.required || field.ty.is_option() {
         format!("{parent}::{leaf}::option")
     } else {

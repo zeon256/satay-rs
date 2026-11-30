@@ -11,6 +11,9 @@ git_tag_enable = true
 git_tag_name = "{{ package }}-v{{ version }}"
 
 [[package]]
+name = "satay-model"
+
+[[package]]
 name = "satay-runtime"
 
 [[package]]

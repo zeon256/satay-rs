@@ -59,7 +59,7 @@ components:
     let crate_dir = temp.path();
     let generated_dir = crate_dir.join("src/generated");
     let runtime_path = runtime_path_toml();
-    write_manifest(crate_dir, &runtime_path, false, false);
+    write_manifest_with_url(crate_dir, &runtime_path, false);
     write_generated_files(&generated_dir, &files);
     write_fixture_tests(
         temp.path(),

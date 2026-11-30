@@ -166,6 +166,7 @@ macro_rules! string_float_module {
     };
 }
 
+#[cfg(feature = "url")]
 string_from_str_module!(as_url, crate::Url);
 string_from_str_module!(as_u8, u8);
 string_from_str_module!(as_u16, u16);

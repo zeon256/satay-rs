@@ -13,6 +13,7 @@ use syn::{
 };
 
 use crate::model::{Api, ComponentKind, EnumFallback, TypeRef};
+use crate::render::RuntimeCrate;
 
 pub(super) struct StorageGenerics {
     parameter: syn::Ident,
@@ -89,26 +90,11 @@ impl StorageGenerics {
         }
     }
 
-    pub fn apply(&self, mut file: syn::File) -> syn::File {
+    pub fn apply(&self, mut file: syn::File, runtime: RuntimeCrate) -> syn::File {
         let storage = &self.parameter;
+        let rt = runtime.ident();
         let mut extra = vec![];
-        let root_fields = file.items.iter().find_map(|item| match item {
-            Item::Struct(item)
-                if item.ident == "Api"
-                    && item
-                        .fields
-                        .iter()
-                        .any(|f| f.ident.as_ref().is_some_and(|i| i == "base_url")) =>
-            {
-                Some(
-                    item.fields
-                        .iter()
-                        .filter_map(|f| f.ident.clone())
-                        .collect::<Vec<_>>(),
-                )
-            }
-            _ => None,
-        });
+        let root_fields = root_api_fields(&file.items);
         for item in &mut file.items {
             match item {
                 Item::Struct(item) if self.names.contains(&item.ident.to_string()) => {
@@ -121,7 +107,7 @@ impl StorageGenerics {
                     }
                     item.generics
                         .params
-                        .push(parse_quote!(#storage: satay_runtime::StringStorage = String));
+                        .push(parse_quote!(#storage: #rt::StringStorage = String));
                     self.add_serde_bounds(&mut item.attrs, &item.ident);
                     if item.ident == "Api" && root_fields.is_some() {
                         let Fields::Named(fields) = &mut item.fields else {
@@ -139,14 +125,16 @@ impl StorageGenerics {
                     }
                     item.generics
                         .params
-                        .push(parse_quote!(#storage: satay_runtime::StringStorage = String));
+                        .push(parse_quote!(#storage: #rt::StringStorage = String));
                     self.add_serde_bounds(&mut item.attrs, &item.ident);
                 }
                 Item::Type(item) if self.names.contains(&item.ident.to_string()) => {
                     Rewrite::new(&self.names, true, storage).visit_type_mut(&mut item.ty);
                     item.generics.params.push(parse_quote!(#storage = String));
                 }
-                Item::Impl(item) => self.apply_impl(item, root_fields.as_deref(), &mut extra),
+                Item::Impl(item) => {
+                    self.apply_impl(item, root_fields.as_deref(), &mut extra, runtime);
+                }
                 Item::Fn(item) => {
                     let mut rewrite = Rewrite::new(&self.names, true, storage);
                     rewrite.visit_signature_mut(&mut item.sig);
@@ -157,7 +145,7 @@ impl StorageGenerics {
                     item.sig
                         .generics
                         .params
-                        .push(parse_quote!(#storage: satay_runtime::StringStorage));
+                        .push(parse_quote!(#storage: #rt::StringStorage));
                     let name = item.sig.ident.to_string();
                     if (name.starts_with("encode_") || name.starts_with("decode_"))
                         && !name.ends_with("_parts")
@@ -203,8 +191,10 @@ impl StorageGenerics {
         item: &mut syn::ItemImpl,
         root_fields: Option<&[syn::Ident]>,
         extra: &mut Vec<Item>,
+        runtime: RuntimeCrate,
     ) {
         let storage = &self.parameter;
+        let rt = runtime.ident();
         let Some(name) = type_name(&item.self_ty) else {
             return;
         };
@@ -235,7 +225,7 @@ impl StorageGenerics {
         rewrite.visit_item_impl_mut(item);
         item.generics
             .params
-            .push(parse_quote!(#storage: satay_runtime::StringStorage));
+            .push(parse_quote!(#storage: #rt::StringStorage));
         if let Some((_, path, _)) = &item.trait_ {
             let last = &path.segments.last().unwrap().ident;
             if last == "Serialize" {
@@ -266,13 +256,28 @@ impl StorageGenerics {
                 let fields = root_fields.as_ref().unwrap();
                 item.items.push(parse_quote!(
                     /// Selects dynamic string storage for generated models and actions.
-                    pub fn string_storage<T: satay_runtime::StringStorage>(self) -> Api<T> {
+                    pub fn string_storage<T: #rt::StringStorage>(self) -> Api<T> {
                         Api { #(#fields: self.#fields,)* __satay_storage: std::marker::PhantomData }
                     }
                 ));
             }
         }
     }
+}
+
+fn root_api_fields(items: &[Item]) -> Option<Vec<syn::Ident>> {
+    items.iter().find_map(|item| match item {
+        Item::Struct(item)
+            if item.ident == "Api"
+                && item
+                    .fields
+                    .iter()
+                    .any(|f| f.ident.as_ref().is_some_and(|i| i == "base_url")) =>
+        {
+            Some(item.fields.iter().filter_map(|f| f.ident.clone()).collect())
+        }
+        _ => None,
+    })
 }
 
 fn uses_storage(ty: &TypeRef, names: &BTreeSet<String>) -> bool {

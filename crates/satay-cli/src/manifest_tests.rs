@@ -27,20 +27,21 @@ fn models_manifest_reflects_requirements_and_runtime_source() {
     );
     assert_eq!(
         feature_list(&minimal, "serde"),
-        ["dep:serde", "satay-runtime/serde"]
+        ["dep:serde", "satay-model/serde"]
     );
-    let runtime = minimal["dependencies"]["satay-runtime"]
+    let model = minimal["dependencies"]["satay-model"]
         .as_inline_table()
-        .expect("inline runtime dep");
+        .expect("inline model dep");
     assert_eq!(
-        runtime.get("version").and_then(Value::as_str),
+        model.get("version").and_then(Value::as_str),
         Some(RUNTIME_VERSION)
     );
     assert_eq!(
-        runtime.get("default-features").and_then(Value::as_bool),
+        model.get("default-features").and_then(Value::as_bool),
         Some(false)
     );
-    assert!(runtime.get("features").is_none());
+    assert!(model.get("features").is_none());
+    assert!(minimal["dependencies"].get("satay-runtime").is_none());
     assert!(minimal["dependencies"].get("nutype").is_none());
     assert!(minimal["dependencies"].get("regex").is_none());
 
@@ -65,19 +66,19 @@ fn models_manifest_reflects_requirements_and_runtime_source() {
 
     let mut lossy_only = ModelRequirements::default();
     lossy_only.treat_error_as_none = true;
-    let doc = parse(&models(&options, lossy_only, Some("../satay-runtime")));
+    let doc = parse(&models(&options, lossy_only, Some("../satay-model")));
     assert_eq!(
         feature_list(&doc, "serde"),
-        ["dep:serde", "satay-runtime/json", "satay-runtime/serde"]
+        ["dep:serde", "satay-model/json", "satay-model/serde"]
     );
     assert_eq!(
-        doc["dependencies"]["satay-runtime"]["path"].as_str(),
-        Some("../satay-runtime")
+        doc["dependencies"]["satay-model"]["path"].as_str(),
+        Some("../satay-model")
     );
     assert!(
-        doc["dependencies"]["satay-runtime"]
+        doc["dependencies"]["satay-model"]
             .as_inline_table()
-            .expect("inline runtime dep")
+            .expect("inline model dep")
             .get("features")
             .is_none()
     );
@@ -85,22 +86,23 @@ fn models_manifest_reflects_requirements_and_runtime_source() {
     let mut json_and_lossy = ModelRequirements::default();
     json_and_lossy.json_value = true;
     json_and_lossy.treat_error_as_none = true;
+    json_and_lossy.url = true;
     let doc = parse(&models(&options, json_and_lossy, None));
     assert_eq!(
         feature_list(&doc, "serde"),
-        ["dep:serde", "satay-runtime/serde"]
+        ["dep:serde", "satay-model/serde"]
     );
-    let runtime_features = doc["dependencies"]["satay-runtime"]["features"]
+    let model_features = doc["dependencies"]["satay-model"]["features"]
         .as_array()
-        .expect("runtime features")
+        .expect("model features")
         .iter()
         .filter_map(Value::as_str)
         .collect::<Vec<_>>();
-    assert_eq!(runtime_features, ["json"]);
+    assert_eq!(model_features, ["json", "url"]);
 }
 
 #[test]
-fn client_manifest_enables_runtime_json_only_when_needed() {
+fn client_manifest_enables_runtime_features_only_when_needed() {
     let options = SplitOptions::new("pets").expect("valid package name");
 
     let plain = parse(&client(&options, ClientRequirements::default(), None));
@@ -120,10 +122,11 @@ fn client_manifest_enables_runtime_json_only_when_needed() {
             .is_none()
     );
 
-    let mut with_json_value = ClientRequirements::default();
-    with_json_value.json_value = true;
+    let mut with_json_and_url = ClientRequirements::default();
+    with_json_and_url.json_value = true;
+    with_json_and_url.url = true;
     let tricky_path = "../satay-\"runtime\"\npath";
-    let doc = parse(&client(&options, with_json_value, Some(tricky_path)));
+    let doc = parse(&client(&options, with_json_and_url, Some(tricky_path)));
     assert_eq!(
         doc["dependencies"]["satay-runtime"]["path"].as_str(),
         Some(tricky_path)
@@ -134,5 +137,5 @@ fn client_manifest_enables_runtime_json_only_when_needed() {
         .iter()
         .filter_map(Value::as_str)
         .collect::<Vec<_>>();
-    assert_eq!(runtime_features, ["json"]);
+    assert_eq!(runtime_features, ["json", "url"]);
 }
