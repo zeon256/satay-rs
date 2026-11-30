@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.7](https://github.com/zeon256/satay-rs/compare/satay-ir-v0.17.6...satay-ir-v0.17.7) - 2026-11-30
+
+### Other
+
+- fix clippy 1.100 assert_is_empty lints
+
 ## [0.17.6](https://github.com/zeon256/satay-rs/compare/satay-runtime-v0.17.5...satay-runtime-v0.17.6) - 2026-09-24
 
 ### Other
