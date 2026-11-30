@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::model::{Api, Component, ComponentKind, TypeRef};
+use crate::render::RuntimeCrate;
 use syn::Item;
 
 mod constrained;
@@ -22,11 +23,15 @@ pub(crate) enum ModelFeatures {
 
 pub(crate) struct TypesFile {
     pub(crate) file: syn::File,
-    /// Whether a field decodes through `satay_runtime::treat_error_as_none`.
+    /// Whether a field decodes through `treat_error_as_none`.
     pub(crate) treat_error_as_none: bool,
 }
 
-pub(super) fn render_types_file(api: &Api, features: ModelFeatures) -> TypesFile {
+pub(super) fn render_types_file(
+    api: &Api,
+    features: ModelFeatures,
+    runtime: RuntimeCrate,
+) -> TypesFile {
     let mut items = vec![];
     let has_enum = api
         .components
@@ -36,11 +41,7 @@ pub(super) fn render_types_file(api: &Api, features: ModelFeatures) -> TypesFile
         .components
         .iter()
         .any(|component| matches!(component.kind, ComponentKind::Range(_)));
-    let has_map = api.components.iter().any(component_contains_map)
-        || api
-            .constrained_types
-            .iter()
-            .any(|constrained| constrained.inner.contains_map());
+    let has_map = super::model_has_type(api, TypeRef::contains_map);
     if has_map {
         items.push(syn::parse_quote!(
             use std::collections::BTreeMap;
@@ -59,15 +60,17 @@ pub(super) fn render_types_file(api: &Api, features: ModelFeatures) -> TypesFile
 
     let mut runtime_serde_imports = BTreeSet::new();
     for component in &api.components {
-        render_component(component, &mut items, &mut runtime_serde_imports);
+        render_component(component, runtime, &mut items, &mut runtime_serde_imports);
     }
     for constrained_type in &api.constrained_types {
         items.push(Item::Struct(constrained::render_constrained_type(
             constrained_type,
+            runtime,
         )));
     }
 
-    let treat_error_as_none = runtime_serde_imports.contains(TREAT_ERROR_AS_NONE)
+    let treat_error_as_none_path = format!("{}::treat_error_as_none", runtime.as_str());
+    let treat_error_as_none = runtime_serde_imports.contains(&treat_error_as_none_path)
         || api
             .components
             .iter()
@@ -78,9 +81,10 @@ pub(super) fn render_types_file(api: &Api, features: ModelFeatures) -> TypesFile
                 }),
                 _ => false,
             });
-    for (offset, import) in serde_use_items(&runtime_serde_imports, features)
-        .into_iter()
-        .enumerate()
+    for (offset, import) in
+        serde_use_items(&runtime_serde_imports, features, &treat_error_as_none_path)
+            .into_iter()
+            .enumerate()
     {
         items.insert(std_use_count + offset, import);
     }
@@ -95,18 +99,20 @@ pub(super) fn render_types_file(api: &Api, features: ModelFeatures) -> TypesFile
     }
 }
 
-const TREAT_ERROR_AS_NONE: &str = "satay_runtime::treat_error_as_none";
-
 /// Renders the collected runtime serde module imports as cfg-gated `use`
 /// items so call sites and attribute strings stay short enough for the
 /// `minimal_imports` lint. Aliased `option` submodules emit standalone
 /// imports; plain leaves are grouped per runtime parent module.
-fn serde_use_items(imports: &BTreeSet<String>, features: ModelFeatures) -> Vec<Item> {
+fn serde_use_items(
+    imports: &BTreeSet<String>,
+    features: ModelFeatures,
+    treat_error_as_none: &str,
+) -> Vec<Item> {
     let cfg_attr = |import: &str| -> &'static str {
-        // `treat_error_as_none` is `json`-gated in satay-runtime; every other
+        // `treat_error_as_none` is `json`-gated in the runtime; every other
         // serde module is `serde`-gated. A models crate turns on the
         // runtime's `json` from its own `serde` feature instead.
-        if import == TREAT_ERROR_AS_NONE && features == ModelFeatures::SerdeAndJson {
+        if import == treat_error_as_none && features == ModelFeatures::SerdeAndJson {
             r#"#[cfg(all(feature = "serde", feature = "json"))]"#
         } else {
             r#"#[cfg(feature = "serde")]"#
@@ -119,7 +125,7 @@ fn serde_use_items(imports: &BTreeSet<String>, features: ModelFeatures) -> Vec<I
     for import in imports {
         if let Some((path, alias)) = import.split_once(" as ") {
             aliased.push(format!(r"{} use {path} as {alias};", cfg_attr(import)));
-        } else if *import == TREAT_ERROR_AS_NONE {
+        } else if import == treat_error_as_none {
             // Never grouped with `serde`-gated siblings: its cfg may differ.
             use_items.push(format!(r"{} use {import};", cfg_attr(import)));
         } else if let Some((parent, leaf)) = import.rsplit_once("::") {
@@ -150,21 +156,9 @@ fn serde_use_items(imports: &BTreeSet<String>, features: ModelFeatures) -> Vec<I
         .collect()
 }
 
-fn component_contains_map(component: &Component) -> bool {
-    match &component.kind {
-        ComponentKind::Struct(fields) => fields.iter().any(|field| field.ty.contains_map()),
-        ComponentKind::Union(union) => union
-            .variants
-            .iter()
-            .any(|variant| variant.ty.contains_map()),
-        ComponentKind::Alias(ty) => ty.contains_map(),
-        ComponentKind::Nutype(constrained) => constrained.inner.contains_map(),
-        ComponentKind::Enum(_) | ComponentKind::Range(_) => false,
-    }
-}
-
 fn render_component(
     component: &Component,
+    runtime: RuntimeCrate,
     items: &mut Vec<syn::Item>,
     runtime_serde_imports: &mut BTreeSet<String>,
 ) {
@@ -175,11 +169,13 @@ fn render_component(
                 component.description.as_deref(),
                 fields,
                 true,
+                runtime,
                 runtime_serde_imports,
             )));
             if let Some(impl_) = structs::render_field_serde_impl(
                 &component.rust_name,
                 fields,
+                runtime,
                 runtime_serde_imports,
             ) {
                 items.push(Item::Impl(impl_));
@@ -195,18 +191,22 @@ fn render_component(
                 &component.rust_name,
                 component.description.as_deref(),
                 union,
+                runtime,
             )));
         }
-        ComponentKind::Range(range_type) => items.extend(ranges::render_range_type(range_type)),
+        ComponentKind::Range(range_type) => {
+            items.extend(ranges::render_range_type(range_type, runtime));
+        }
         ComponentKind::Alias(ty) => {
             let name = super::ident(&component.rust_name);
-            let ty = super::rust_type(ty);
+            let ty = super::rust_type_with(ty, runtime);
             let docs = super::doc_attrs(component.description.as_deref());
             items.push(syn::parse_quote!(#(#docs)* pub type #name = #ty;));
         }
         ComponentKind::Nutype(constrained_type) => {
             items.push(Item::Struct(constrained::render_constrained_type(
                 constrained_type,
+                runtime,
             )));
         }
     }

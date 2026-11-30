@@ -194,6 +194,14 @@ pub fn write_manifest(
     constrained: bool,
     _for_compile_test: bool,
 ) {
+    write_manifest_inner(crate_dir, runtime_path, constrained, false);
+}
+
+pub fn write_manifest_with_url(crate_dir: &Path, runtime_path: &str, constrained: bool) {
+    write_manifest_inner(crate_dir, runtime_path, constrained, true);
+}
+
+fn write_manifest_inner(crate_dir: &Path, runtime_path: &str, constrained: bool, url: bool) {
     let nutype_deps = if constrained {
         r#"
 nutype = { version = "0.7", features = ["serde", "regex"] }
@@ -202,6 +210,7 @@ regex = "1"
     } else {
         ""
     };
+    let runtime_features = if url { r#", features = ["url"]"# } else { "" };
 
     let manifest = format!(
         r#"[package]
@@ -216,7 +225,7 @@ json = ["serde", "dep:serde_json", "satay-runtime/json"]
 
 [dependencies]
 http = "1"
-satay-runtime = {{ path = {runtime_path}, default-features = false }}
+satay-runtime = {{ path = {runtime_path}, default-features = false{runtime_features} }}
 serde = {{ version = "1", features = ["derive"], optional = true }}
 serde_json = {{ version = "1", optional = true }}
 {nutype_deps}"#

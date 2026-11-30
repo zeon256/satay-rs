@@ -1,11 +1,13 @@
 use crate::model::RangeType;
+use crate::render::RuntimeCrate;
 
 use super::super::{doc_attrs, ident, range_scalar_rust_type};
 
-pub(super) fn render_range_type(range_type: &RangeType) -> Vec<syn::Item> {
+pub(super) fn render_range_type(range_type: &RangeType, runtime: RuntimeCrate) -> Vec<syn::Item> {
     let name = ident(&range_type.rust_name);
     let scalar = range_scalar_rust_type(range_type.scalar);
     let docs = doc_attrs(range_type.description.as_deref());
+    let rt = runtime.ident();
 
     vec![
         syn::parse_quote!(
@@ -21,16 +23,16 @@ pub(super) fn render_range_type(range_type: &RangeType) -> Vec<syn::Item> {
         syn::parse_quote!(
             impl #name {
                 pub fn as_wire_string(&self) -> String {
-                    satay_runtime::format_range(&self.min, &self.max)
+                    #rt::format_range(&self.min, &self.max)
                 }
             }
         ),
         syn::parse_quote!(
             impl convert::TryFrom<String> for #name {
-                type Error = satay_runtime::ParseRangeError;
+                type Error = #rt::ParseRangeError;
 
                 fn try_from(value: String) -> Result<Self, Self::Error> {
-                    let (min, max) = satay_runtime::parse_range::<#scalar>(&value)?;
+                    let (min, max) = #rt::parse_range::<#scalar>(&value)?;
                     Ok(Self { min, max })
                 }
             }

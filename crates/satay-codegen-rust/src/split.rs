@@ -72,12 +72,14 @@ pub struct ModelRequirements {
     pub nutype: bool,
     /// A validated newtype checks a `pattern`, so `nutype` needs `regex`.
     pub regex: bool,
-    /// A model holds a free-form JSON value, so `satay-runtime/json` is
+    /// A model holds a free-form JSON value, so `satay-model/json` is
     /// required even without serde support.
     pub json_value: bool,
     /// A field decodes invalid values as `None`, so serde support also
-    /// requires `satay-runtime/json`.
+    /// requires `satay-model/json`.
     pub treat_error_as_none: bool,
+    /// A model holds a URI value, so `satay-model/url` is required.
+    pub url: bool,
 }
 
 /// Dependencies the generated client crate needs, derived from the API.
@@ -87,6 +89,9 @@ pub struct ClientRequirements {
     /// An operation input or response holds a free-form JSON value, so
     /// `satay-runtime/json` is required even without the `json` feature.
     pub json_value: bool,
+    /// An operation input or response holds a URI value, so
+    /// `satay-runtime/url` is required.
+    pub url: bool,
 }
 
 /// Generated sources for a models crate and a client crate.

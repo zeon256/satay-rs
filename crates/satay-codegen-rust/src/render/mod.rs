@@ -37,6 +37,28 @@ const PREAMBLE: &str = concat!(
 "
 );
 
+/// Runtime crate referenced by generated code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RuntimeCrate {
+    /// `satay_runtime` — used by single-crate output and split-mode clients.
+    Runtime,
+    /// `satay_model` — used by split-mode models crates.
+    Model,
+}
+
+impl RuntimeCrate {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Runtime => "satay_runtime",
+            Self::Model => "satay_model",
+        }
+    }
+
+    pub(crate) fn ident(self) -> Ident {
+        ident(self.as_str())
+    }
+}
+
 #[derive(Debug)]
 pub struct GeneratedFile {
     pub relative_path: String,
@@ -63,10 +85,11 @@ pub(crate) fn render_api(api: &Api, options: GenerateOptions) -> Vec<GeneratedFi
     });
 
     if has_types(api) {
-        let types_file = types::render_types_file(api, ModelFeatures::SerdeAndJson).file;
+        let types_file =
+            types::render_types_file(api, ModelFeatures::SerdeAndJson, RuntimeCrate::Runtime).file;
         files.push(GeneratedFile {
             relative_path: "types.rs".to_owned(),
-            contents: format_file(storage.apply(types_file)),
+            contents: format_file(storage.apply(types_file, RuntimeCrate::Runtime)),
         });
     }
 
@@ -89,12 +112,12 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> SplitOutput {
     );
     let storage = StorageGenerics::new(api);
 
-    let types_file = types::render_types_file(api, ModelFeatures::Serde);
+    let types_file = types::render_types_file(api, ModelFeatures::Serde, RuntimeCrate::Model);
     let model_requirements = model_requirements(api, types_file.treat_error_as_none);
     let client_requirements = client_requirements(api);
     let models = vec![GeneratedFile {
         relative_path: "lib.rs".to_owned(),
-        contents: format_file(storage.apply(types_file.file)),
+        contents: format_file(storage.apply(types_file.file, RuntimeCrate::Model)),
     }];
 
     let models_crate = ident(&options.models_crate());
@@ -122,6 +145,24 @@ fn has_types(api: &Api) -> bool {
     !api.components.is_empty() || !api.constrained_types.is_empty()
 }
 
+fn model_has_type(api: &Api, predicate: fn(&TypeRef) -> bool) -> bool {
+    api.components
+        .iter()
+        .any(|component| match &component.kind {
+            ComponentKind::Struct(fields) => fields.iter().any(|field| predicate(&field.ty)),
+            ComponentKind::Union(union) => {
+                union.variants.iter().any(|variant| predicate(&variant.ty))
+            }
+            ComponentKind::Alias(ty) => predicate(ty),
+            ComponentKind::Nutype(constrained) => predicate(&constrained.inner),
+            ComponentKind::Enum(_) | ComponentKind::Range(_) => false,
+        })
+        || api
+            .constrained_types
+            .iter()
+            .any(|constrained| predicate(&constrained.inner))
+}
+
 fn model_requirements(api: &Api, treat_error_as_none: bool) -> ModelRequirements {
     let validations = api
         .constrained_types
@@ -136,25 +177,6 @@ fn model_requirements(api: &Api, treat_error_as_none: bool) -> ModelRequirements
         )
         .map(|constrained| &constrained.validation)
         .collect::<Vec<_>>();
-    let json_value = api
-        .components
-        .iter()
-        .any(|component| match &component.kind {
-            ComponentKind::Struct(fields) => {
-                fields.iter().any(|field| field.ty.contains_json_value())
-            }
-            ComponentKind::Union(union) => union
-                .variants
-                .iter()
-                .any(|variant| variant.ty.contains_json_value()),
-            ComponentKind::Alias(ty) => ty.contains_json_value(),
-            ComponentKind::Nutype(constrained) => constrained.inner.contains_json_value(),
-            ComponentKind::Enum(_) | ComponentKind::Range(_) => false,
-        })
-        || api
-            .constrained_types
-            .iter()
-            .any(|constrained| constrained.inner.contains_json_value());
 
     ModelRequirements {
         nutype: !validations.is_empty(),
@@ -167,29 +189,34 @@ fn model_requirements(api: &Api, treat_error_as_none: bool) -> ModelRequirements
                 }
             )
         }),
-        json_value,
+        json_value: model_has_type(api, TypeRef::contains_json_value),
         treat_error_as_none,
+        url: model_has_type(api, TypeRef::contains_url),
     }
 }
 
-fn client_requirements(api: &Api) -> ClientRequirements {
-    let json_value = api.operations.iter().any(|operation| {
+fn operation_has_type(api: &Api, predicate: fn(&TypeRef) -> bool) -> bool {
+    api.operations.iter().any(|operation| {
         operation
             .parameters
             .iter()
-            .any(|parameter| parameter.ty.contains_json_value())
+            .any(|parameter| predicate(&parameter.ty))
             || operation
                 .request_body
                 .as_ref()
-                .is_some_and(|body| body.ty.contains_json_value())
-            || operation.responses.iter().any(|response| {
-                response
-                    .body
-                    .as_ref()
-                    .is_some_and(TypeRef::contains_json_value)
-            })
-    });
-    ClientRequirements { json_value }
+                .is_some_and(|body| predicate(&body.ty))
+            || operation
+                .responses
+                .iter()
+                .any(|response| response.body.as_ref().is_some_and(predicate))
+    })
+}
+
+fn client_requirements(api: &Api) -> ClientRequirements {
+    ClientRequirements {
+        json_value: operation_has_type(api, TypeRef::contains_json_value),
+        url: operation_has_type(api, TypeRef::contains_url),
+    }
 }
 
 /// Renders `api.rs`, group modules, and per-operation modules.
@@ -202,14 +229,14 @@ fn render_client_modules(
     let api_file = api::render_api_file(api, root_module);
     files.push(GeneratedFile {
         relative_path: "api.rs".to_owned(),
-        contents: format_file(storage.apply(api_file)),
+        contents: format_file(storage.apply(api_file, RuntimeCrate::Runtime)),
     });
 
     for group in &api.groups {
         let group_file = group::render_group_file(api, group);
         files.push(GeneratedFile {
             relative_path: format!("{}.rs", group.rust_name),
-            contents: format_file(storage.apply(group_file)),
+            contents: format_file(storage.apply(group_file, RuntimeCrate::Runtime)),
         });
     }
 
@@ -224,13 +251,13 @@ fn render_client_modules(
         let parts_file = endpoint::render_endpoint_parts_file(api, operation);
         files.push(GeneratedFile {
             relative_path: format!("{dir}/parts.rs"),
-            contents: format_file(storage.apply(parts_file)),
+            contents: format_file(storage.apply(parts_file, RuntimeCrate::Runtime)),
         });
 
         let json_file = endpoint::render_endpoint_json_file(api, operation);
         files.push(GeneratedFile {
             relative_path: format!("{dir}/json.rs"),
-            contents: format_file(storage.apply(json_file)),
+            contents: format_file(storage.apply(json_file, RuntimeCrate::Runtime)),
         });
     }
 }
@@ -375,27 +402,32 @@ pub fn doc_attrs(description: Option<&str>) -> Vec<syn::Attribute> {
 }
 
 pub fn rust_type(ty: &TypeRef) -> syn::Type {
+    rust_type_with(ty, RuntimeCrate::Runtime)
+}
+
+pub(crate) fn rust_type_with(ty: &TypeRef, runtime: RuntimeCrate) -> syn::Type {
+    let rt = runtime.ident();
     match ty {
         TypeRef::String => parse_quote!(String),
-        TypeRef::ParsedString(codec) => parse_as_rust_type(codec.parse_as()),
+        TypeRef::ParsedString(codec) => parse_as_rust_type_with(codec.parse_as(), runtime),
         TypeRef::Coordinates(codec) => {
             let name = ident(codec.target());
             parse_quote!(#name)
         }
-        TypeRef::ParsedInteger(parse_as) => parse_as_rust_type(*parse_as),
+        TypeRef::ParsedInteger(parse_as) => parse_as_rust_type_with(*parse_as, runtime),
         TypeRef::Integer(integer_type) => integer_rust_type(*integer_type),
         TypeRef::F32 => parse_quote!(f32),
         TypeRef::F64 => parse_quote!(f64),
         TypeRef::Bool => parse_quote!(bool),
         TypeRef::Array(item) => {
-            let item = rust_type(item);
+            let item = rust_type_with(item, runtime);
             parse_quote!(Vec<#item>)
         }
         TypeRef::Map(value) => {
-            let value = rust_type(value);
+            let value = rust_type_with(value, runtime);
             parse_quote!(BTreeMap<String, #value>)
         }
-        TypeRef::JsonValue => parse_quote!(satay_runtime::JsonValue),
+        TypeRef::JsonValue => parse_quote!(#rt::JsonValue),
         TypeRef::Range(range_type) => {
             let name = ident(&range_type.rust_name);
             parse_quote!(#name)
@@ -408,7 +440,7 @@ pub fn rust_type(ty: &TypeRef) -> syn::Type {
             parse_quote!(#name)
         }
         TypeRef::Option(inner) => {
-            let inner = rust_type(inner);
+            let inner = rust_type_with(inner, runtime);
             parse_quote!(Option<#inner>)
         }
     }
@@ -435,7 +467,8 @@ pub fn integer_rust_type(integer_type: IntegerType) -> syn::Type {
     }
 }
 
-pub fn parse_as_rust_type(parse_as: ParseAs) -> syn::Type {
+pub(crate) fn parse_as_rust_type_with(parse_as: ParseAs, runtime: RuntimeCrate) -> syn::Type {
+    let rt = runtime.ident();
     match parse_as {
         ParseAs::U8 => parse_quote!(u8),
         ParseAs::U16 => parse_quote!(u16),
@@ -448,17 +481,16 @@ pub fn parse_as_rust_type(parse_as: ParseAs) -> syn::Type {
         ParseAs::F32 => parse_quote!(f32),
         ParseAs::F64 => parse_quote!(f64),
         ParseAs::Bool => parse_quote!(bool),
-        ParseAs::Url => parse_quote!(satay_runtime::Url),
-        ParseAs::Date => parse_quote!(satay_runtime::Date),
-        ParseAs::NaiveDateTime => parse_quote!(satay_runtime::PrimitiveDateTime),
-        ParseAs::OffsetDateTime => parse_quote!(satay_runtime::OffsetDateTime),
-        ParseAs::UnixTime => parse_quote!(satay_runtime::OffsetDateTime),
-        ParseAs::Time => parse_quote!(satay_runtime::Time),
+        ParseAs::Url => parse_quote!(#rt::Url),
+        ParseAs::Date => parse_quote!(#rt::Date),
+        ParseAs::NaiveDateTime => parse_quote!(#rt::PrimitiveDateTime),
+        ParseAs::OffsetDateTime | ParseAs::UnixTime => parse_quote!(#rt::OffsetDateTime),
+        ParseAs::Time => parse_quote!(#rt::Time),
     }
 }
 
-/// Leaf module of `satay_runtime::serde_string` providing string-backed
-/// serde for this parse-as.
+/// Leaf module of `serde_string` providing string-backed serde for this
+/// parse-as.
 pub fn parse_as_string_serde_leaf(parse_as: ParseAs) -> &'static str {
     match parse_as {
         ParseAs::U8 => "as_u8",
@@ -481,8 +513,8 @@ pub fn parse_as_string_serde_leaf(parse_as: ParseAs) -> &'static str {
     }
 }
 
-/// Leaf module of `satay_runtime::serde_integer` providing integer-backed
-/// serde for this parse-as.
+/// Leaf module of `serde_integer` providing integer-backed serde for this
+/// parse-as.
 pub fn parse_as_integer_serde_leaf(parse_as: ParseAs) -> &'static str {
     match parse_as {
         ParseAs::Bool => "as_bool",
@@ -506,10 +538,19 @@ pub fn parse_as_integer_serde_leaf(parse_as: ParseAs) -> &'static str {
 }
 
 pub fn rust_field_type(ty: &TypeRef, required: bool, treat_error_as_none: bool) -> syn::Type {
+    rust_field_type_with(ty, required, treat_error_as_none, RuntimeCrate::Runtime)
+}
+
+pub(crate) fn rust_field_type_with(
+    ty: &TypeRef,
+    required: bool,
+    treat_error_as_none: bool,
+    runtime: RuntimeCrate,
+) -> syn::Type {
     if (required && !treat_error_as_none) || ty.is_option() {
-        rust_type(ty)
+        rust_type_with(ty, runtime)
     } else {
-        let ty = rust_type(ty);
+        let ty = rust_type_with(ty, runtime);
         parse_quote!(Option<#ty>)
     }
 }

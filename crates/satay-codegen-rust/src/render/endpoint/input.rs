@@ -8,7 +8,8 @@ use crate::model::{Field, Operation, ParameterDefault, TypeRef};
 
 use super::super::types::structs;
 use super::super::{
-    ident, input_builder_arg_type, input_builder_value, input_fields, input_setter_name,
+    RuntimeCrate, ident, input_builder_arg_type, input_builder_value, input_fields,
+    input_setter_name,
 };
 
 pub(super) fn render_input(operation: &Operation) -> syn::ItemStruct {
@@ -19,6 +20,7 @@ pub(super) fn render_input(operation: &Operation) -> syn::ItemStruct {
         operation.description.as_deref(),
         &input_fields,
         false,
+        RuntimeCrate::Runtime,
         // Input structs render without serde attrs, so no imports are collected.
         &mut BTreeSet::new(),
     )

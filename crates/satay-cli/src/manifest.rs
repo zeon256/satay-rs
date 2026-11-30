@@ -8,7 +8,7 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value, value};
 pub(crate) const RUST_VERSION: &str = env!("CARGO_PKG_RUST_VERSION");
 /// Initial version of scaffolded packages.
 const PACKAGE_VERSION: &str = "0.1.0";
-/// `satay-runtime` version the generated code targets.
+/// `satay-model` and `satay-runtime` version the generated code targets.
 pub(crate) const RUNTIME_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const HEADER: &str =
@@ -16,20 +16,20 @@ const HEADER: &str =
 
 /// Renders the `<name>-models` manifest.
 ///
-/// `runtime_path` replaces the crates.io `satay-runtime` dependency with a
+/// `model_path` replaces the crates.io `satay-model` dependency with a
 /// path dependency, written verbatim.
 pub(crate) fn models(
     options: &SplitOptions,
     requirements: ModelRequirements,
-    runtime_path: Option<&str>,
+    model_path: Option<&str>,
 ) -> String {
     let mut doc = base_manifest(&options.models_package());
 
     let mut serde_features = vec!["dep:serde"];
     if requirements.treat_error_as_none && !requirements.json_value {
-        serde_features.push("satay-runtime/json");
+        serde_features.push("satay-model/json");
     }
-    serde_features.push("satay-runtime/serde");
+    serde_features.push("satay-model/serde");
 
     let mut features = Table::new();
     features["default"] = string_array(&["serde"]);
@@ -51,7 +51,8 @@ pub(crate) fn models(
         nutype.insert("features", Value::Array(array(&["serde"])));
         dependencies["nutype"] = inline_table_item(nutype);
     }
-    dependencies["satay-runtime"] = runtime_dependency(runtime_path, requirements.json_value);
+    dependencies["satay-model"] =
+        runtime_dependency(model_path, requirements.json_value, requirements.url);
     let mut serde = InlineTable::new();
     serde.insert("version", Value::from("1"));
     serde.insert("features", Value::Array(array(&["derive"])));
@@ -86,7 +87,8 @@ pub(crate) fn client(
     models_dep.insert("version", Value::from(format!("={PACKAGE_VERSION}")));
     models_dep.insert("default-features", Value::from(false));
     dependencies[&models_pkg] = inline_table_item(models_dep);
-    dependencies["satay-runtime"] = runtime_dependency(runtime_path, requirements.json_value);
+    dependencies["satay-runtime"] =
+        runtime_dependency(runtime_path, requirements.json_value, requirements.url);
     let mut serde = InlineTable::new();
     serde.insert("version", Value::from("1"));
     serde.insert("optional", Value::from(true));
@@ -108,7 +110,7 @@ fn base_manifest(name: &str) -> DocumentMut {
     doc
 }
 
-fn runtime_dependency(path: Option<&str>, json: bool) -> Item {
+fn runtime_dependency(path: Option<&str>, json: bool, url: bool) -> Item {
     let mut dep = InlineTable::new();
     match path {
         Some(path) => {
@@ -119,8 +121,15 @@ fn runtime_dependency(path: Option<&str>, json: bool) -> Item {
         }
     }
     dep.insert("default-features", Value::from(false));
+    let mut features = vec![];
     if json {
-        dep.insert("features", Value::Array(array(&["json"])));
+        features.push("json");
+    }
+    if url {
+        features.push("url");
+    }
+    if !features.is_empty() {
+        dep.insert("features", Value::Array(array(&features)));
     }
     inline_table_item(dep)
 }

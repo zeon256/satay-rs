@@ -60,8 +60,13 @@ struct GenerateCommand {
     #[argh(option)]
     name: Option<String>,
 
+    /// path written verbatim as the `satay-model` dependency of `--split`
+    /// models manifests instead of the crates.io version.
+    #[argh(option)]
+    model_path: Option<String>,
+
     /// path written verbatim as the `satay-runtime` dependency of `--split`
-    /// manifests instead of the crates.io version.
+    /// client manifests instead of the crates.io version.
     #[argh(option)]
     runtime_path: Option<String>,
 
@@ -150,9 +155,13 @@ fn run(args: Args) -> Result<(), Error> {
 
 #[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()), err)]
 fn generate(command: &GenerateCommand) -> Result<(), Error> {
-    if command.name.is_some() || command.runtime_path.is_some() || command.force {
+    if command.name.is_some()
+        || command.model_path.is_some()
+        || command.runtime_path.is_some()
+        || command.force
+    {
         return Err(Error::Usage(
-            "`--name`, `--runtime-path` and `--force` require `--split`",
+            "`--name`, `--model-path`, `--runtime-path` and `--force` require `--split`",
         ));
     }
     let spec = read_spec(&command.input)?;
@@ -185,12 +194,13 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     info!("generating models and client crates");
     let output = satay_codegen::generate_split(&spec, &options)?;
 
+    let model_path = command.model_path.as_deref();
     let runtime_path = command.runtime_path.as_deref();
     let models_dir = command.output.join(options.models_package());
     let client_dir = command.output.join(options.client_package());
     write_manifest(
         &models_dir,
-        &manifest::models(&options, output.model_requirements, runtime_path),
+        &manifest::models(&options, output.model_requirements, model_path),
         command.force,
     )?;
     write_manifest(

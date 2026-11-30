@@ -239,6 +239,22 @@ jobs:
         run: |
           cargo run -p satay-storage --example bumpalo
           cargo run -p satay-storage --example hash_map
+      - name: Check satay-model feature combinations
+        if: contains(fromJSON(needs.changes.outputs.packages), 'satay-model')
+        run: |
+          cargo check -p satay-model --all-targets --no-default-features
+          cargo check -p satay-model --all-targets --no-default-features --features serde
+          cargo check -p satay-model --all-targets --no-default-features --features url
+          cargo check -p satay-model --all-targets --no-default-features --features serde,url
+          cargo check -p satay-model --all-targets --no-default-features --features json
+      - name: Check satay-runtime feature combinations
+        if: contains(fromJSON(needs.changes.outputs.packages), 'satay-runtime')
+        run: |
+          cargo check -p satay-runtime --all-targets --no-default-features
+          cargo check -p satay-runtime --all-targets --no-default-features --features serde
+          cargo check -p satay-runtime --all-targets --no-default-features --features url
+          cargo check -p satay-runtime --all-targets --no-default-features --features serde,url
+          cargo check -p satay-runtime --all-targets --no-default-features --features json
       - name: Check split fixture feature combinations
         if: contains(fromJSON(needs.changes.outputs.packages), 'satay-split-fixture-client')
         run: |
