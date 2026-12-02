@@ -5,17 +5,17 @@ Satay creates named `nutype` wrappers for constrained component schemas, inline 
 Generated code that represents OpenAPI validation constraints uses `nutype` newtypes. Add these dependencies to crates that compile constrained generated clients:
 
 ```toml
-nutype = { version = "0.7", features = ["serde"] }
+nutype = { version = "0.8", default-features = false, features = ["serde"] }
 ```
 
-When the OpenAPI spec contains string `pattern` constraints, also add:
+When the OpenAPI spec contains string `pattern` constraints, also enable `regex` on both `nutype` and `satay-runtime` (or `satay-model` in split mode, which handles this automatically):
 
 ```toml
-nutype = { version = "0.7", features = ["serde", "regex"] }
-regex = "1"
+nutype = { version = "0.8", default-features = false, features = ["serde", "regex"] }
+satay-runtime = { version = "...", features = ["regex"] }
 ```
 
-OpenAPI `pattern` uses ECMA-262 regex syntax, while `nutype` uses Rust's `regex` crate. Most common patterns are compatible, but ECMA features like lookahead, lookbehind, and backreferences are not supported by the Rust `regex` engine and will cause a compile error in the generated code.
+OpenAPI `pattern` uses ECMA-262 regex syntax, while Satay validates patterns using Rust's `regex` crate at generation time. Most common patterns are compatible, while ECMA features like lookahead, lookbehind, and backreferences are rejected during code generation.
 
 ## Component Schemas
 
@@ -64,10 +64,12 @@ generate Rust like:
 )]
 pub struct Age(u8);
 
+static EMAIL_PATTERN: satay_runtime::Pattern =
+    satay_runtime::Pattern::new(|| satay_runtime::compile_pattern("^[^@]+@[^@]+\\.[^@]+$"));
 #[nutype::nutype(
-    validate(regex = "^[^@]+@[^@]+\\.[^@]+$"),
+    validate(regex = EMAIL_PATTERN),
     derive(
-        Debug, Clone, PartialEq, Eq, PartialOrd, Ord, AsRef, Deref, TryFrom, Into, Display
+        Debug, Clone, PartialEq, Eq, PartialOrd, Ord, AsRef, Deref, TryFrom, Into, Display, Hash
     ),
     cfg_attr(feature = "serde", derive(Serialize, Deserialize))
 )]
@@ -110,10 +112,12 @@ Integer schemas with both `minimum` and `maximum` infer the smallest Rust intege
 Inline constrained operation parameters get operation-scoped names:
 
 ```rust
+static GET_USER_USER_ID_PARAMETER_PATTERN: satay_runtime::Pattern =
+    satay_runtime::Pattern::new(|| satay_runtime::compile_pattern("^[a-zA-Z0-9-]+$"));
 #[nutype::nutype(
-    validate(regex = "^[a-zA-Z0-9-]+$", len_char_min = 3, len_char_max = 20),
+    validate(regex = GET_USER_USER_ID_PARAMETER_PATTERN, len_char_min = 3, len_char_max = 20),
     derive(
-        Debug, Clone, PartialEq, Eq, PartialOrd, Ord, AsRef, Deref, TryFrom, Into, Display
+        Debug, Clone, PartialEq, Eq, PartialOrd, Ord, AsRef, Deref, TryFrom, Into, Display, Hash
     ),
     cfg_attr(feature = "serde", derive(Serialize, Deserialize))
 )]

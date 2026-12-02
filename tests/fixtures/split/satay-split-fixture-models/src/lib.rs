@@ -7,13 +7,15 @@
     clippy::return_self_not_must_use,
     clippy::single_match_else
 )]
-
+#![no_std]
+extern crate alloc;
+use alloc::collections::BTreeMap;
+use alloc::string::String;
+use core::fmt;
 #[cfg(feature = "serde")]
 use satay_model::serde_string;
 #[cfg(feature = "serde")]
 use satay_model::treat_error_as_none;
-use std::collections::BTreeMap;
-use std::fmt;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PetStatus {
@@ -40,12 +42,25 @@ impl fmt::Display for PetStatus {
         f.write_str(self.as_str())
     }
 }
+static PET_TAG_PATTERN: satay_model::Pattern =
+    satay_model::Pattern::new(|| satay_model::compile_pattern("^[a-z][a-z0-9-]*$"));
 #[nutype::nutype(
-    validate(regex = "^[a-z][a-z0-9-]*$"),
+    validate(regex = PET_TAG_PATTERN),
     derive(
-        Debug, Clone, PartialEq, Eq, PartialOrd, Ord, AsRef, Deref, TryFrom, Into, Display, Hash
+        Debug,
+        Clone,
+        PartialEq,
+        Eq,
+        PartialOrd,
+        Ord,
+        AsRef,
+        Deref,
+        TryFrom,
+        Into,
+        Display,
+        Hash
     ),
-    cfg_attr(feature = "serde", derive(Serialize, Deserialize))
+    cfg_attr(feature = "serde", derive(Serialize, Deserialize)),
 )]
 pub struct PetTag(String);
 #[derive(Debug, Clone, PartialEq)]

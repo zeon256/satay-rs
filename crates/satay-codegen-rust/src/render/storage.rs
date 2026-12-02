@@ -113,7 +113,7 @@ impl StorageGenerics {
                         let Fields::Named(fields) = &mut item.fields else {
                             unreachable!()
                         };
-                        fields.named.push(parse_quote!(__satay_storage: std::marker::PhantomData<fn() -> #storage>));
+                        fields.named.push(parse_quote!(__satay_storage: core::marker::PhantomData<fn() -> #storage>));
                     }
                 }
                 Item::Enum(item) if self.names.contains(&item.ident.to_string()) => {
@@ -163,7 +163,7 @@ impl StorageGenerics {
             file.items.insert(
                 0,
                 parse_quote!(
-                    use std::marker;
+                    use core::marker;
                 ),
             );
         }
@@ -257,7 +257,7 @@ impl StorageGenerics {
                 item.items.push(parse_quote!(
                     /// Selects dynamic string storage for generated models and actions.
                     pub fn string_storage<T: #rt::StringStorage>(self) -> Api<T> {
-                        Api { #(#fields: self.#fields,)* __satay_storage: std::marker::PhantomData }
+                        Api { #(#fields: self.#fields,)* __satay_storage: core::marker::PhantomData }
                     }
                 ));
             }
@@ -499,7 +499,7 @@ impl VisitMut for AddMarker {
         visit_mut::visit_expr_struct_mut(self, item);
         if item.path.is_ident("Self") {
             item.fields
-                .push(parse_quote!(__satay_storage: std::marker::PhantomData));
+                .push(parse_quote!(__satay_storage: core::marker::PhantomData));
         }
     }
 }
@@ -562,7 +562,7 @@ impl VisitMut for StorageImports {
         if path.segments.len() != 3 {
             return;
         }
-        if path.segments[0].ident == "std" && path.segments[1].ident == "marker" {
+        if path.segments[0].ident == "core" && path.segments[1].ident == "marker" {
             self.marker = true;
         } else if path.segments[0].ident == "serde" && path.segments[1].ident == "de" {
             self.de = true;

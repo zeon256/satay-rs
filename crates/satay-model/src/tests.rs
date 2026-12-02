@@ -1,5 +1,15 @@
+#[cfg(all(feature = "serde", feature = "json"))]
+use alloc::borrow::ToOwned;
+#[cfg(any(
+    feature = "regex",
+    all(feature = "serde", feature = "json", feature = "url")
+))]
+use alloc::format;
+#[cfg(all(feature = "serde", feature = "json", feature = "url"))]
+use alloc::vec::Vec;
+
 use super::*;
-use time::Month;
+use time::{Month, UtcOffset};
 
 #[cfg(all(feature = "serde", feature = "json"))]
 mod required_f64_none_if;
@@ -70,6 +80,125 @@ fn parses_and_formats_naive_datetime_strings() {
 fn formats_unix_time_seconds() {
     let datetime = OffsetDateTime::from_unix_timestamp(-1).unwrap();
     assert_eq!(format_unix_time(&datetime), "-1");
+}
+
+#[test]
+fn formats_offset_datetime_as_rfc3339() {
+    let utc = PrimitiveDateTime::new(
+        Date::from_calendar_date(2024, Month::July, 16).unwrap(),
+        Time::from_hms(12, 34, 56).unwrap(),
+    )
+    .assume_utc();
+    assert_eq!(format_offset_datetime(&utc), "2024-07-16T12:34:56Z");
+
+    let with_millis = PrimitiveDateTime::new(
+        Date::from_calendar_date(2024, Month::July, 16).unwrap(),
+        Time::from_hms_nano(12, 34, 56, 123_000_000).unwrap(),
+    )
+    .assume_offset(UtcOffset::from_hms(8, 0, 0).unwrap());
+    assert_eq!(
+        format_offset_datetime(&with_millis),
+        "2024-07-16T12:34:56.123+08:00"
+    );
+
+    let with_nanos = PrimitiveDateTime::new(
+        Date::from_calendar_date(2024, Month::July, 16).unwrap(),
+        Time::from_hms_nano(0, 1, 2, 5).unwrap(),
+    )
+    .assume_offset(UtcOffset::from_hms(-5, -30, 0).unwrap());
+    assert_eq!(
+        format_offset_datetime(&with_nanos),
+        "2024-07-16T00:01:02.000000005-05:30"
+    );
+
+    let year_zero = PrimitiveDateTime::new(
+        Date::from_calendar_date(0, Month::January, 1).unwrap(),
+        Time::MIDNIGHT,
+    )
+    .assume_utc();
+    assert_eq!(format_offset_datetime(&year_zero), "0000-01-01T00:00:00Z");
+
+    let year_max = PrimitiveDateTime::new(
+        Date::from_calendar_date(9999, Month::December, 31).unwrap(),
+        Time::from_hms(23, 59, 59).unwrap(),
+    )
+    .assume_utc();
+    assert_eq!(format_offset_datetime(&year_max), "9999-12-31T23:59:59Z");
+
+    let neg_sub_hour = utc.to_offset(UtcOffset::from_hms(0, -30, 0).unwrap());
+    assert_eq!(
+        format_offset_datetime(&neg_sub_hour),
+        "2024-07-16T12:04:56-00:30"
+    );
+
+    let pos_sub_hour = utc.to_offset(UtcOffset::from_hms(0, 30, 0).unwrap());
+    assert_eq!(
+        format_offset_datetime(&pos_sub_hour),
+        "2024-07-16T13:04:56+00:30"
+    );
+
+    let sub_minute = utc.to_offset(UtcOffset::from_hms(1, 0, 30).unwrap());
+    assert_eq!(
+        format_offset_datetime(&sub_minute),
+        "2024-07-16 13:35:26.0 +01:00:30"
+    );
+
+    let out_of_range_offset = utc.to_offset(UtcOffset::from_hms(24, 0, 0).unwrap());
+    assert_eq!(
+        format_offset_datetime(&out_of_range_offset),
+        "2024-07-17 12:34:56.0 +24:00:00"
+    );
+}
+
+#[cfg(all(feature = "serde", feature = "json"))]
+#[test]
+fn serde_string_offset_datetime_round_trips_and_rejects_non_rfc3339_offsets() {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    struct Value {
+        #[serde(with = "crate::serde_string::as_offset_datetime")]
+        at: OffsetDateTime,
+    }
+
+    let at = PrimitiveDateTime::new(
+        Date::from_calendar_date(2024, Month::July, 16).unwrap(),
+        Time::from_hms_nano(12, 34, 56, 780_000_000).unwrap(),
+    )
+    .assume_offset(UtcOffset::from_hms(8, 0, 0).unwrap());
+    let encoded = serde_json::to_value(Value { at }).unwrap();
+    assert_eq!(
+        encoded,
+        serde_json::json!({ "at": "2024-07-16T12:34:56.78+08:00" })
+    );
+
+    let decoded = serde_json::from_value::<Value>(encoded).unwrap();
+    assert_eq!(decoded.at, at);
+
+    let sub_minute = at.to_offset(UtcOffset::from_hms(1, 0, 30).unwrap());
+    assert!(serde_json::to_value(Value { at: sub_minute }).is_err());
+
+    let pos_24h = at.to_offset(UtcOffset::from_hms(24, 0, 0).unwrap());
+    assert!(serde_json::to_value(Value { at: pos_24h }).is_err());
+
+    let neg_24h = at.to_offset(UtcOffset::from_hms(-24, 0, 0).unwrap());
+    assert!(serde_json::to_value(Value { at: neg_24h }).is_err());
+
+    let negative_year = PrimitiveDateTime::new(
+        Date::from_calendar_date(-1, Month::January, 1).unwrap(),
+        Time::MIDNIGHT,
+    )
+    .assume_utc();
+    assert!(serde_json::to_value(Value { at: negative_year }).is_err());
+}
+
+#[cfg(feature = "regex")]
+#[test]
+fn pattern_matches_lazily_without_std() {
+    static TAG: Pattern = Pattern::new(|| compile_pattern("^[a-z][a-z0-9-]*$"));
+
+    assert!(!format!("{TAG:?}").contains("^[a-z][a-z0-9-]*$"));
+    assert!(TAG.is_match("good-boy-1"));
+    assert!(!TAG.is_match("Bad Tag"));
+    assert!(format!("{TAG:?}").contains("^[a-z][a-z0-9-]*$"));
 }
 
 #[cfg(all(feature = "serde", feature = "json"))]

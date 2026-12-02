@@ -17,6 +17,8 @@ pub use satay_model::{
 };
 #[cfg(feature = "json")]
 pub use satay_model::{JsonValue, treat_error_as_none};
+#[cfg(feature = "regex")]
+pub use satay_model::{Pattern, compile_pattern};
 #[cfg(feature = "serde")]
 pub use satay_model::{serde_integer, serde_string};
 

@@ -10,12 +10,25 @@ rust-version.workspace = true
 
 [features]
 default = ["serde"]
+std = [
+    "fast-float2?/std",
+    "regex?/std",
+    "regex-automata?/std",
+    "serde?/std",
+    "serde_json?/std",
+    "thiserror/std",
+    "time/std",
+    "url?/std",
+]
 serde = ["dep:fast-float2", "dep:serde", "url?/serde"]
 json = ["serde", "dep:serde_json"]
+regex = ["dep:regex", "dep:regex-automata"]
 url = ["dep:url"]
 
 [dependencies]
 fast-float2 = { workspace = true, optional = true }
+regex = { workspace = true, features = ["perf", "unicode"], optional = true }
+regex-automata = { workspace = true, features = ["alloc"], optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true

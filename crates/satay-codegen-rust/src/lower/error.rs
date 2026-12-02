@@ -200,6 +200,14 @@ pub enum ValidationError {
         max_length: u64,
     },
 
+    /// A string schema specifies a `pattern` that is not a valid Rust regular expression.
+    #[error("{context} has invalid regex pattern `{pattern}`: {reason}")]
+    InvalidStringPattern {
+        context: String,
+        pattern: String,
+        reason: String,
+    },
+
     /// A schema uses `uniqueItems`, which cannot be enforced by generated `Vec`-backed types.
     #[error(
         "{context} uses `uniqueItems`; generated Vec-backed types cannot enforce uniqueness yet"

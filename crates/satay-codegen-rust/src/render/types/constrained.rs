@@ -1,7 +1,11 @@
+use std::collections::BTreeSet;
+
+use heck::ToShoutySnakeCase;
 use proc_macro2::{Literal, TokenStream};
 use quote::quote;
 use syn::parse_quote;
 
+use crate::ident::unique_ident;
 use crate::model::{ConstrainedType, FloatLimit, IntegerLimit, Validation};
 use crate::render::RuntimeCrate;
 
@@ -10,14 +14,45 @@ use super::super::{doc_attrs, ident, lit_str, rust_type_with};
 pub(super) fn render_constrained_type(
     constrained_type: &ConstrainedType,
     runtime: RuntimeCrate,
-) -> syn::ItemStruct {
+    used_pattern_statics: &mut BTreeSet<String>,
+) -> Vec<syn::Item> {
     let name = ident(&constrained_type.rust_name);
     let inner = rust_type_with(&constrained_type.inner, runtime);
-    let validation = render_validation(&constrained_type.validation);
+    let pattern_ident = matches!(
+        constrained_type.validation,
+        Validation::String {
+            pattern: Some(_),
+            ..
+        }
+    )
+    .then(|| {
+        ident(&unique_ident(
+            pattern_static_name(&constrained_type.rust_name),
+            used_pattern_statics,
+        ))
+    });
+    let validation = render_validation(&constrained_type.validation, pattern_ident.as_ref());
     let derives = nutype_derives(&constrained_type.validation);
     let docs = doc_attrs(constrained_type.description.as_deref());
 
-    parse_quote!(
+    let mut items = vec![];
+    if let (
+        Validation::String {
+            pattern: Some(pattern),
+            ..
+        },
+        Some(pattern_ident),
+    ) = (&constrained_type.validation, &pattern_ident)
+    {
+        let rt = runtime.ident();
+        let pattern = lit_str(pattern);
+        items.push(parse_quote!(
+            static #pattern_ident: #rt::Pattern =
+                #rt::Pattern::new(|| #rt::compile_pattern(#pattern));
+        ));
+    }
+
+    items.push(parse_quote!(
         #(#docs)*
         #[nutype::nutype(
             #validation,
@@ -25,20 +60,28 @@ pub(super) fn render_constrained_type(
             cfg_attr(feature = "serde", derive(Serialize, Deserialize)),
         )]
         pub struct #name(#inner);
-    )
+    ));
+    items
 }
 
-fn render_validation(validation: &Validation) -> TokenStream {
+fn pattern_static_name(rust_name: &str) -> String {
+    let base = rust_name
+        .strip_prefix("r#")
+        .unwrap_or(rust_name)
+        .to_shouty_snake_case();
+    format!("{base}_PATTERN")
+}
+
+fn render_validation(validation: &Validation, pattern_ident: Option<&syn::Ident>) -> TokenStream {
     match validation {
         Validation::String {
             min_length,
             max_length,
-            pattern,
+            pattern: _,
         } => {
             let mut validators = vec![];
-            if let Some(pattern) = pattern {
-                let pattern = lit_str(pattern);
-                validators.push(quote!(regex = #pattern));
+            if let Some(pattern_ident) = pattern_ident {
+                validators.push(quote!(regex = #pattern_ident));
             }
             if let Some(min_length) = min_length {
                 let min_length = Literal::u64_unsuffixed(*min_length);

@@ -1,3 +1,4 @@
+use alloc::string::String;
 use serde::Deserialize;
 use serde::de::Error as DeError;
 
@@ -40,6 +41,7 @@ where
 }
 
 pub mod option {
+    use alloc::string::String;
     use serde::Deserialize;
     use serde::de::Error as DeError;
 

@@ -119,17 +119,17 @@ let decoded = generated::GetBusArrivalAction::<String>::decode(response.as_bytes
 Generated code that represents OpenAPI validation constraints uses `nutype` newtypes. Add these dependencies to crates that compile constrained generated clients:
 
 ```toml
-nutype = { version = "0.7", features = ["serde"] }
+nutype = { version = "0.8", default-features = false, features = ["serde"] }
 ```
 
-When the OpenAPI spec contains string `pattern` constraints, also add:
+When the OpenAPI spec contains string `pattern` constraints, also enable `regex` on both `nutype` and `satay-runtime` (or `satay-model` in split mode, which handles this automatically):
 
 ```toml
-nutype = { version = "0.7", features = ["serde", "regex"] }
-regex = "1"
+nutype = { version = "0.8", default-features = false, features = ["serde", "regex"] }
+satay-runtime = { version = "...", features = ["regex"] }
 ```
 
-OpenAPI `pattern` uses ECMA-262 regex syntax, while `nutype` uses Rust's `regex` crate. Common patterns are usually compatible, but JavaScript-only features such as lookahead, lookbehind, and backreferences will not compile in generated Rust code.
+OpenAPI `pattern` uses ECMA-262 regex syntax, while Satay validates patterns using Rust's `regex` crate at generation time. Common patterns are usually compatible, while JavaScript-only features such as lookahead, lookbehind, and backreferences are rejected during code generation.
 
 ## Docs
 

@@ -51,6 +51,13 @@ fn parse_string_validation(
     context: &str,
 ) -> Result<Option<Validation>, ValidationError> {
     let pattern = schema.pattern.clone();
+    if let Some(pattern) = &pattern {
+        regex::Regex::new(pattern).map_err(|error| ValidationError::InvalidStringPattern {
+            context: context.to_owned(),
+            pattern: pattern.clone(),
+            reason: error.to_string(),
+        })?;
+    }
 
     let min_length = schema.min_length;
     let max_length = schema.max_length;

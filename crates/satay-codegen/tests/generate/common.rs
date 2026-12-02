@@ -204,13 +204,23 @@ pub fn write_manifest_with_url(crate_dir: &Path, runtime_path: &str, constrained
 fn write_manifest_inner(crate_dir: &Path, runtime_path: &str, constrained: bool, url: bool) {
     let nutype_deps = if constrained {
         r#"
-nutype = { version = "0.7", features = ["serde", "regex"] }
-regex = "1"
+nutype = { version = "0.8", default-features = false, features = ["serde", "regex"] }
 "#
     } else {
         ""
     };
-    let runtime_features = if url { r#", features = ["url"]"# } else { "" };
+    let mut features = vec![];
+    if constrained {
+        features.push("\"regex\"");
+    }
+    if url {
+        features.push("\"url\"");
+    }
+    let runtime_features = if features.is_empty() {
+        String::new()
+    } else {
+        format!(", features = [{}]", features.join(", "))
+    };
 
     let manifest = format!(
         r#"[package]

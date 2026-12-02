@@ -1,5 +1,8 @@
+use alloc::format;
+use alloc::string::{String, ToString};
+use core::fmt::Write as _;
+
 use time::Month;
-use time::format_description::well_known::Rfc3339;
 use time::{Date, OffsetDateTime, PrimitiveDateTime, Time};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -20,9 +23,82 @@ pub enum ParseNaiveDateTimeError {
     #[error("datetime must be in YYYY-MM-DDTHH:mm:ss format")]
     InvalidFormat,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum FormatOffsetDateTimeError {
+    #[error("RFC 3339 year must be between 0000 and 9999")]
+    YearOutOfRange,
+
+    #[error("RFC 3339 UTC offset hour must be between -23 and +23")]
+    OffsetHoursOutOfRange,
+
+    #[error("RFC 3339 UTC offset cannot contain sub-minute seconds")]
+    OffsetSecondsNonZero,
+}
+
+pub(crate) fn try_format_rfc3339(
+    value: &OffsetDateTime,
+) -> Result<String, FormatOffsetDateTimeError> {
+    let year = value.year();
+    if !(0..=9999).contains(&year) {
+        return Err(FormatOffsetDateTimeError::YearOutOfRange);
+    }
+    let offset = value.offset();
+    if offset.whole_hours().unsigned_abs() > 23 {
+        return Err(FormatOffsetDateTimeError::OffsetHoursOutOfRange);
+    }
+    if offset.seconds_past_minute() != 0 {
+        return Err(FormatOffsetDateTimeError::OffsetSecondsNonZero);
+    }
+
+    let mut out = String::with_capacity(35);
+    let _ = write!(
+        out,
+        "{year:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+        u8::from(value.month()),
+        value.day(),
+        value.hour(),
+        value.minute(),
+        value.second(),
+    );
+
+    let nanos = value.nanosecond();
+    if nanos != 0 {
+        let mut digits = [b'0'; 9];
+        let mut rem = nanos;
+        for slot in digits.iter_mut().rev() {
+            *slot = b'0' + u8::try_from(rem % 10).expect("decimal digit fits in u8");
+            rem /= 10;
+        }
+        let mut len = digits.len();
+        while len > 0 && digits[len - 1] == b'0' {
+            len -= 1;
+        }
+        out.push('.');
+        for &byte in &digits[..len] {
+            out.push(char::from(byte));
+        }
+    }
+
+    if offset.is_utc() {
+        out.push('Z');
+    } else {
+        let sign = if offset.is_negative() { '-' } else { '+' };
+        let (hours, minutes, _) = offset.as_hms();
+        let _ = write!(
+            out,
+            "{sign}{:02}:{:02}",
+            hours.unsigned_abs(),
+            minutes.unsigned_abs()
+        );
+    }
+
+    Ok(out)
+}
+
 #[must_use]
 pub fn format_offset_datetime(value: &OffsetDateTime) -> String {
-    value.format(&Rfc3339).unwrap_or_else(|_| value.to_string())
+    try_format_rfc3339(value).unwrap_or_else(|_| value.to_string())
 }
 #[must_use]
 pub fn format_unix_time(value: &OffsetDateTime) -> String {

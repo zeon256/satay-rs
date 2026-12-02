@@ -1,15 +1,16 @@
+use alloc::string::String;
 use serde::Deserialize;
 use serde::de::Error as DeError;
 use serde::ser::Error as SerError;
 
-use crate::OffsetDateTime;
+use crate::{OffsetDateTime, datetime};
 use time::format_description::well_known::Rfc3339;
 
 pub fn serialize<S>(value: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    let value = value.format(&Rfc3339).map_err(SerError::custom)?;
+    let value = datetime::try_format_rfc3339(value).map_err(SerError::custom)?;
     serializer.serialize_str(&value)
 }
 
@@ -45,6 +46,7 @@ where
 }
 
 pub mod option {
+    use alloc::string::String;
     use serde::Deserialize;
     use serde::de::Error as DeError;
 
