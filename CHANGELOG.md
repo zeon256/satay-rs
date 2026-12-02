@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.8](https://github.com/zeon256/satay-rs/compare/satay-oas3-v0.17.7...satay-oas3-v0.17.8) - 2026-12-02
+
+### Other
+
+- update Cargo.toml dependencies
+
 ## [0.17.7](https://github.com/zeon256/satay-rs/compare/satay-ir-v0.17.6...satay-ir-v0.17.7) - 2026-11-30
 
 ### Other

@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "satay-cli"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "argh",
  "satay-codegen",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "satay-codegen"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "compact_str",
  "proc-macro2",
@@ -1839,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "satay-codegen-rust"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "heck",
  "prettyplease",
@@ -1928,7 +1928,7 @@ dependencies = [
 
 [[package]]
 name = "satay-ir"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "la-arena",
  "serde_json",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "satay-model"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "fast-float2",
  "regex",
@@ -1951,7 +1951,7 @@ dependencies = [
 
 [[package]]
 name = "satay-oas3"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "assert_matches",
  "derive_more",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "satay-reqwest"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "bytes",
  "http",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "satay-runtime"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "http",
  "satay-model",
@@ -2025,14 +2025,14 @@ dependencies = [
 
 [[package]]
 name = "satay-storage"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "bumpalo",
 ]
 
 [[package]]
 name = "satay-ureq"
-version = "0.17.7"
+version = "0.17.8"
 dependencies = [
  "http",
  "satay-runtime",
