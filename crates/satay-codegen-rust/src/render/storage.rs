@@ -21,6 +21,7 @@ pub(super) struct StorageGenerics {
     owned: BTreeSet<String>,
     names: BTreeSet<String>,
     actions: BTreeSet<String>,
+    groups: BTreeSet<String>,
 }
 
 impl StorageGenerics {
@@ -81,12 +82,18 @@ impl StorageGenerics {
             parameter = format!("S{suffix}");
             suffix += 1;
         }
+        let groups = api
+            .groups
+            .iter()
+            .map(|group| group.rust_name.clone())
+            .collect::<BTreeSet<_>>();
         Self {
             parameter: super::ident(&parameter),
             owned: owned_models(api, &models),
             models,
             names,
             actions,
+            groups,
         }
     }
 
@@ -100,7 +107,7 @@ impl StorageGenerics {
                 Item::Struct(item) if self.names.contains(&item.ident.to_string()) => {
                     let wire =
                         item.ident != "Api" && !self.actions.contains(&item.ident.to_string());
-                    let mut rewrite = Rewrite::new(&self.names, wire, storage);
+                    let mut rewrite = Rewrite::new(&self.names, &self.groups, wire, storage);
                     for field in &mut item.fields {
                         rewrite.visit_type_mut(&mut field.ty);
                         rewrite_helper_paths(&mut field.attrs, &item.ident.to_string(), storage);
@@ -117,7 +124,7 @@ impl StorageGenerics {
                     }
                 }
                 Item::Enum(item) if self.names.contains(&item.ident.to_string()) => {
-                    let mut rewrite = Rewrite::new(&self.names, true, storage);
+                    let mut rewrite = Rewrite::new(&self.names, &self.groups, true, storage);
                     for variant in &mut item.variants {
                         for field in &mut variant.fields {
                             rewrite.visit_type_mut(&mut field.ty);
@@ -129,14 +136,15 @@ impl StorageGenerics {
                     self.add_serde_bounds(&mut item.attrs, &item.ident);
                 }
                 Item::Type(item) if self.names.contains(&item.ident.to_string()) => {
-                    Rewrite::new(&self.names, true, storage).visit_type_mut(&mut item.ty);
+                    Rewrite::new(&self.names, &self.groups, true, storage)
+                        .visit_type_mut(&mut item.ty);
                     item.generics.params.push(parse_quote!(#storage = String));
                 }
                 Item::Impl(item) => {
                     self.apply_impl(item, root_fields.as_deref(), &mut extra, runtime);
                 }
                 Item::Fn(item) => {
-                    let mut rewrite = Rewrite::new(&self.names, true, storage);
+                    let mut rewrite = Rewrite::new(&self.names, &self.groups, true, storage);
                     rewrite.visit_signature_mut(&mut item.sig);
                     if !rewrite.changed {
                         continue;
@@ -163,7 +171,7 @@ impl StorageGenerics {
             file.items.insert(
                 0,
                 parse_quote!(
-                    use core::marker;
+                    use ::core::marker;
                 ),
             );
         }
@@ -171,7 +179,7 @@ impl StorageGenerics {
             file.items.insert(
                 0,
                 parse_quote!(
-                    use serde::de;
+                    use ::serde::de;
                 ),
             );
         }
@@ -214,7 +222,7 @@ impl StorageGenerics {
             }
         }
         let wire = !root;
-        let mut rewrite = Rewrite::new(&self.names, wire, storage);
+        let mut rewrite = Rewrite::new(&self.names, &self.groups, wire, storage);
         rewrite.expressions = if self.models.contains(&name) {
             Expressions::ModelStrings
         } else if !self.actions.contains(&name) && name != "Api" {
@@ -350,8 +358,29 @@ fn contains_owned(ty: &TypeRef, owned: &BTreeSet<String>) -> bool {
 
 fn type_name(ty: &Type) -> Option<String> {
     match ty {
-        Type::Path(p) => p.path.segments.last().map(|s| s.ident.to_string()),
+        Type::Path(p)
+            if p.qself.is_none()
+                && p.path.leading_colon.is_none()
+                && p.path.segments.len() == 1 =>
+        {
+            Some(p.path.segments[0].ident.to_string())
+        }
         _ => None,
+    }
+}
+
+fn is_local_type_path(path: &syn::TypePath, groups: &BTreeSet<String>) -> bool {
+    if path.qself.is_some() || path.path.leading_colon.is_some() {
+        return false;
+    }
+    match path.path.segments.len() {
+        1 => true,
+        2 => {
+            let first = path.path.segments[0].ident.to_string();
+            let second = &path.path.segments[1].ident;
+            first == "self" || (second == "Api" && groups.contains(&first))
+        }
+        _ => false,
     }
 }
 
@@ -404,6 +433,7 @@ enum Expressions {
 
 struct Rewrite<'a> {
     names: &'a BTreeSet<String>,
+    groups: &'a BTreeSet<String>,
     storage: &'a syn::Ident,
     wire: bool,
     changed: bool,
@@ -411,9 +441,15 @@ struct Rewrite<'a> {
 }
 
 impl<'a> Rewrite<'a> {
-    fn new(names: &'a BTreeSet<String>, wire: bool, storage: &'a syn::Ident) -> Self {
+    fn new(
+        names: &'a BTreeSet<String>,
+        groups: &'a BTreeSet<String>,
+        wire: bool,
+        storage: &'a syn::Ident,
+    ) -> Self {
         Self {
             names,
+            groups,
             storage,
             wire,
             changed: false,
@@ -445,10 +481,11 @@ impl VisitMut for Rewrite<'_> {
     fn visit_type_path_mut(&mut self, path: &mut syn::TypePath) {
         let storage = self.storage;
         visit_mut::visit_type_path_mut(self, path);
-        if self.wire && path.path.is_ident("String") {
+        if self.wire && path.qself.is_none() && path.path.is_ident("String") {
             *path = parse_quote!(#storage);
             self.changed = true;
-        } else if let Some(segment) = path.path.segments.last_mut()
+        } else if is_local_type_path(path, self.groups)
+            && let Some(segment) = path.path.segments.last_mut()
             && self.names.contains(&segment.ident.to_string())
         {
             match &mut segment.arguments {
@@ -467,7 +504,8 @@ impl VisitMut for Rewrite<'_> {
     fn visit_expr_path_mut(&mut self, path: &mut syn::ExprPath) {
         let storage = self.storage;
         visit_mut::visit_expr_path_mut(self, path);
-        if path.path.segments.len() < 2 {
+        if path.qself.is_some() || path.path.leading_colon.is_some() || path.path.segments.len() < 2
+        {
             return;
         }
         let first = &mut path.path.segments[0];

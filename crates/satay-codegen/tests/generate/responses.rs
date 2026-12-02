@@ -193,7 +193,7 @@ fn response_projection_generates_public_payload_types_and_projected_decoders() {
     let services_decode = norm(find_fn(&services_json, "decode_get_services_response"));
     assert!(
         services_decode.contains(&norm_str(
-            "satay_runtime::from_projected_json_slice::<Vec<Service<S>>,>(body, \"value\", None)?"
+            "satay_runtime::__private::from_projected_json_slice::<Vec<Service<S>>,>(body, \"value\", None)?"
         )),
         "{services_decode}"
     );
@@ -207,7 +207,7 @@ fn response_projection_generates_public_payload_types_and_projected_decoders() {
     let links_json = parse_rust(find_file(&files, "get_links/json.rs"));
     let links_decode = norm(find_fn(&links_json, "decode_get_links_response"));
     assert!(links_decode.contains(&norm_str(
-        "satay_runtime::from_projected_json_slice::<Vec<S>,>(body, \"value\", Some(\"Link\"))?"
+        "satay_runtime::__private::from_projected_json_slice::<Vec<S>,>(body, \"value\", Some(\"Link\"))?"
     )));
 }
 

@@ -121,7 +121,9 @@ fn coordinate_fields_reuse_target_types_without_changing_object_serde() {
     let files = codegen::generate(COORDINATES).expect("generate coordinate codecs");
     let types = &find_file(&files, "types.rs").contents;
     // Keep coordinate helper calls within minimal_imports' two-segment limit.
-    assert!(types.contains("use satay_runtime::serde_string::pair::option as pair_option;"));
+    assert!(
+        types.contains("use satay_runtime::__private::serde_string::pair::option as pair_option;")
+    );
     assert!(types.contains("pair_option::deserialize_lossy("));
     assert!(types.contains("pair_option::deserialize("));
     assert!(types.contains("use serde::de::Error;"));

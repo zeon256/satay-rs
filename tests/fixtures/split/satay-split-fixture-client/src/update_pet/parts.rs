@@ -33,7 +33,7 @@ pub fn update_pet_parts<S: satay_runtime::StringStorage>(
 ) -> Result<satay_runtime::RequestParts<Pet<S>>, satay_runtime::Error> {
     let mut uri = String::with_capacity(13);
     uri.push_str("/pets/");
-    satay_runtime::append_path_segment(&mut uri, AsRef::<str>::as_ref(&input.pet_id));
+    satay_runtime::__private::append_path_segment(&mut uri, AsRef::<str>::as_ref(&input.pet_id));
     let mut headers = http::HeaderMap::new();
     headers.insert(
         http::HeaderName::from_static("content-type"),

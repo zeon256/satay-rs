@@ -86,10 +86,10 @@ pub struct ModelRequirements {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct ClientRequirements {
-    /// An operation input or response holds a free-form JSON value, so
+    /// A model, operation input, or response holds a free-form JSON value, so
     /// `satay-runtime/json` is required even without the `json` feature.
     pub json_value: bool,
-    /// An operation input or response holds a URI value, so
+    /// A model, operation input, or response holds a URI value, so
     /// `satay-runtime/url` is required.
     pub url: bool,
 }

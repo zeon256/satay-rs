@@ -124,6 +124,8 @@ info:
   version: 1.0.0
 tags:
   - name: api
+  - name: operations
+  - name: runtime
   - name: base-url
   - name: string-storage
   - name: get-user
@@ -133,7 +135,7 @@ paths:
   /user:
     get:
       operationId: getUser
-      tags: [api, base-url, string-storage, get-user, bus-service, bus_service]
+      tags: [api, operations, runtime, base-url, string-storage, get-user, bus-service, bus_service]
       responses:
         '204':
           description: No content
@@ -150,10 +152,12 @@ paths:
     assert_eq!(
         pub_mod_names(&root)
             .into_iter()
-            .filter(|name| name != "operations")
+            .filter(|name| name != "operations" && name != "runtime")
             .collect::<Vec<_>>(),
         [
             "api_2",
+            "operations_2",
+            "runtime_2",
             "base_url_2",
             "string_storage_2",
             "get_user_2",

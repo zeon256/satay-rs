@@ -23,7 +23,7 @@ pub(super) fn render_range_type(range_type: &RangeType, runtime: RuntimeCrate) -
         syn::parse_quote!(
             impl #name {
                 pub fn as_wire_string(&self) -> String {
-                    #rt::format_range(&self.min, &self.max)
+                    #rt::__private::format_range(&self.min, &self.max)
                 }
             }
         ),
@@ -32,7 +32,7 @@ pub(super) fn render_range_type(range_type: &RangeType, runtime: RuntimeCrate) -
                 type Error = #rt::ParseRangeError;
 
                 fn try_from(value: String) -> Result<Self, Self::Error> {
-                    let (min, max) = #rt::parse_range::<#scalar>(&value)?;
+                    let (min, max) = #rt::__private::parse_range::<#scalar>(&value)?;
                     Ok(Self { min, max })
                 }
             }

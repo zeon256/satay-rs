@@ -3,11 +3,13 @@ use core::fmt;
 
 use serde::de::{Error as DeError, Visitor};
 
+use crate::format;
+
 pub fn serialize<S>(value: &bool, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    serializer.serialize_str(crate::format_bool(value))
+    serializer.serialize_str(format::format_bool(value))
 }
 pub fn serialize_mapped<S>(
     value: &bool,

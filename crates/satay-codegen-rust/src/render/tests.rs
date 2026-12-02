@@ -181,19 +181,19 @@ fn request_conversion_mode_matches_body_requirement() {
         request_from_parts_expr(&operation_with_body(None))
             .to_token_stream()
             .to_string(),
-        "satay_runtime :: into_empty_request (parts)"
+        "satay_runtime :: __private :: into_empty_request (parts)"
     );
     assert_eq!(
         request_from_parts_expr(&operation_with_body(Some(true)))
             .to_token_stream()
             .to_string(),
-        "satay_runtime :: into_json_request (parts)"
+        "satay_runtime :: __private :: into_json_request (parts)"
     );
     assert_eq!(
         request_from_parts_expr(&operation_with_body(Some(false)))
             .to_token_stream()
             .to_string(),
-        "satay_runtime :: into_optional_json_request (parts)"
+        "satay_runtime :: __private :: into_optional_json_request (parts)"
     );
 }
 
@@ -220,7 +220,11 @@ fn render_split_without_models_reexports_crate_without_glob() {
             .any(|attr| attr.path().is_ident("no_std")),
         "expected #![no_std] in split models root"
     );
-    assert_eq!(models_file.items.len(), 0);
+    assert_eq!(models_file.items.len(), 1);
+    let Item::Mod(runtime_mod) = &models_file.items[0] else {
+        panic!("expected runtime module in empty split models crate");
+    };
+    assert_eq!(runtime_mod.ident, "runtime");
 
     let client_lib = output
         .client
@@ -248,7 +252,7 @@ fn render_split_without_models_reexports_crate_without_glob() {
 }
 
 #[test]
-fn render_split_tracks_operation_only_json_value_requirement() {
+fn render_split_propagates_json_value_requirements() {
     let mut operation = operation_with_body(None);
     operation.responses.push(ResponseCase {
         status: ResponseStatus::Exact(200),
@@ -257,7 +261,7 @@ fn render_split_tracks_operation_only_json_value_requirement() {
         body: Some(TypeRef::JsonValue),
         projection: None,
     });
-    let api = Api::new(
+    let op_only = Api::new(
         String::new(),
         vec![],
         vec![],
@@ -266,10 +270,35 @@ fn render_split_tracks_operation_only_json_value_requirement() {
         vec![operation],
     );
     let options = SplitOptions::new("events").expect("valid package name");
-    let output = render_split(&api, &options);
+    let op_output = render_split(&op_only, &options);
 
-    assert!(!output.model_requirements.json_value);
-    assert!(output.client_requirements.json_value);
+    assert!(!op_output.model_requirements.json_value);
+    assert!(op_output.client_requirements.json_value);
+
+    let model_only = Api::new(
+        String::new(),
+        vec![],
+        vec![Component {
+            rust_name: "Payload".to_owned(),
+            description: None,
+            kind: ComponentKind::Struct(vec![Field {
+                wire_name: "extra".to_owned(),
+                identifier_words: None,
+                rust_name: "extra".to_owned(),
+                description: None,
+                ty: TypeRef::JsonValue,
+                required: true,
+                treat_error_as_none: false,
+                none_if: vec![],
+            }]),
+        }],
+        vec![],
+        vec![],
+        vec![operation_with_body(None)],
+    );
+    let model_output = render_split(&model_only, &options);
+    assert!(model_output.model_requirements.json_value);
+    assert!(model_output.client_requirements.json_value);
 }
 
 #[test]
@@ -335,6 +364,7 @@ fn render_split_tracks_lossy_coordinates_as_treat_error_as_none() {
 
     assert!(output.model_requirements.treat_error_as_none);
     assert!(!output.model_requirements.json_value);
+    assert!(!output.client_requirements.json_value);
     assert!(
         !output.models[0].contents.contains("satay_runtime"),
         "split models should not reference satay_runtime:\n{}",
@@ -343,14 +373,14 @@ fn render_split_tracks_lossy_coordinates_as_treat_error_as_none() {
     assert!(
         output.models[0]
             .contents
-            .contains("satay_model::serde_string::pair"),
+            .contains("satay_model::__private::serde_string::pair"),
         "split models should import from satay_model:\n{}",
         output.models[0].contents
     );
 }
 
 #[test]
-fn render_split_tracks_url_requirements_separately_and_uses_satay_model() {
+fn render_split_propagates_model_url_to_client_and_uses_satay_model() {
     let url_ty = TypeRef::ParsedString(StringCodec::Standard(ParseAs::Url));
     let model_only = Api::new(
         String::new(),
@@ -377,7 +407,7 @@ fn render_split_tracks_url_requirements_separately_and_uses_satay_model() {
     let model_output = render_split(&model_only, &options);
 
     assert!(model_output.model_requirements.url);
-    assert!(!model_output.client_requirements.url);
+    assert!(model_output.client_requirements.url);
     assert!(
         model_output.models[0].contents.contains("satay_model::Url"),
         "split models should reference satay_model::Url:\n{}",
@@ -494,6 +524,94 @@ fn query_only_api_key_allows_infallible_apply() {
         api_file.contents.contains("clippy::unnecessary_wraps"),
         "query-only API key apply should allow unnecessary_wraps:\n{}",
         api_file.contents
+    );
+}
+
+#[test]
+fn storage_generics_rewrite_only_local_type_paths_and_group_apis() {
+    use crate::model::{Enum, EnumFallback, EnumVariant};
+
+    let api = Api::new(
+        String::new(),
+        vec![],
+        vec![
+            Component {
+                rust_name: "Error".to_owned(),
+                description: None,
+                kind: ComponentKind::Struct(vec![Field {
+                    wire_name: "message".to_owned(),
+                    identifier_words: None,
+                    rust_name: "message".to_owned(),
+                    description: None,
+                    ty: TypeRef::String,
+                    required: true,
+                    treat_error_as_none: false,
+                    none_if: vec![],
+                }]),
+            },
+            Component {
+                rust_name: "Result".to_owned(),
+                description: None,
+                kind: ComponentKind::Struct(vec![Field {
+                    wire_name: "value".to_owned(),
+                    identifier_words: None,
+                    rust_name: "value".to_owned(),
+                    description: None,
+                    ty: TypeRef::String,
+                    required: true,
+                    treat_error_as_none: false,
+                    none_if: vec![],
+                }]),
+            },
+            Component {
+                rust_name: "Kind".to_owned(),
+                description: None,
+                kind: ComponentKind::Enum(Enum {
+                    variants: vec![EnumVariant {
+                        wire_name: "a".to_owned(),
+                        rust_name: "A".to_owned(),
+                    }],
+                    fallback: EnumFallback::OtherString,
+                }),
+            },
+        ],
+        vec![],
+        vec![ApiGroup {
+            wire_name: Some("core".to_owned()),
+            rust_name: "core".to_owned(),
+            description: None,
+            operations: vec![GroupOperation {
+                operation_index: 0,
+                method_name: "create_pet".to_owned(),
+            }],
+        }],
+        vec![operation_with_body(None)],
+    );
+
+    let files = render_api(&api, GenerateOptions::default());
+    let types = files
+        .iter()
+        .find(|file| file.relative_path == "types.rs")
+        .expect("types.rs");
+    assert!(
+        !types.contents.contains("D::Error<S>") && !types.contents.contains("fmt::Result<S>"),
+        "associated and module-qualified types must not receive <S>:\n{}",
+        types.contents
+    );
+
+    let api_rs = files
+        .iter()
+        .find(|file| file.relative_path == "api.rs")
+        .expect("api.rs");
+    assert!(
+        !api_rs.contents.contains("satay_runtime::Error<S>"),
+        "external satay_runtime::Error must not receive <S>:\n{}",
+        api_rs.contents
+    );
+    assert!(
+        api_rs.contents.contains("core::Api<'_, S>"),
+        "local group named `core` must still receive <S>:\n{}",
+        api_rs.contents
     );
 }
 

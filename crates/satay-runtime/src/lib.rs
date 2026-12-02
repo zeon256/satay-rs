@@ -7,32 +7,42 @@ mod http_parts;
 #[cfg(feature = "json")]
 mod json;
 
-#[cfg(feature = "url")]
-pub use satay_model::Url;
+/// Re-exported `http` crate for working with requests, headers, methods, and status codes.
+pub use http;
+/// HTTP status code carried by `UnexpectedStatus` and wildcard range response variants.
+pub use http::StatusCode;
+/// Model value types, traits, and backing crates forwarded from `satay-model`.
 pub use satay_model::{
-    Date, OffsetDateTime, ParseDateError, ParseNaiveDateTimeError, ParseRangeError, ParseTimeError,
-    PrimitiveDateTime, StringStorage, Time, format_bool, format_date, format_naive_datetime,
-    format_offset_datetime, format_range, format_time, format_unix_time, parse_date,
-    parse_naive_datetime, parse_range, parse_time,
+    Date, OffsetDateTime, ParseRangeError, PrimitiveDateTime, StringStorage, Time, time,
 };
+/// Free-form JSON value and `serde_json` crate forwarded from `satay-model`.
 #[cfg(feature = "json")]
-pub use satay_model::{JsonValue, treat_error_as_none};
-#[cfg(feature = "regex")]
-pub use satay_model::{Pattern, compile_pattern};
-#[cfg(feature = "serde")]
-pub use satay_model::{serde_integer, serde_string};
+pub use satay_model::{JsonValue, serde_json};
+/// Parsed URI type and `url` crate forwarded from `satay-model`.
+#[cfg(feature = "url")]
+pub use satay_model::{Url, url};
 
+/// Transport-agnostic action traits and buffered response container.
 pub use crate::action::{Action, BufferedResponse, OwnedAction};
-pub use crate::encoding::{append_path_segment, append_query_pair};
+/// Error returned when building requests or decoding responses.
 pub use crate::error::Error;
-pub use crate::http_parts::{
-    RequestParts, ResponseParts, has_json_content_type, insert_header, into_empty_request,
-    into_request,
-};
-#[cfg(feature = "json")]
-pub use crate::json::{
-    from_json_slice, from_projected_json_slice, into_json_request, into_optional_json_request,
-};
+/// Low-level request and response parts used by generated operation codecs.
+pub use crate::http_parts::{RequestParts, ResponseParts};
+
+/// Internal helpers called by Satay-generated code. Not part of the public API.
+#[doc(hidden)]
+pub mod __private {
+    pub use satay_model::__private::*;
+
+    pub use crate::encoding::{append_path_segment, append_query_pair};
+    pub use crate::http_parts::{
+        has_json_content_type, insert_header, into_empty_request, into_request,
+    };
+    #[cfg(feature = "json")]
+    pub use crate::json::{
+        from_json_slice, from_projected_json_slice, into_json_request, into_optional_json_request,
+    };
+}
 
 #[cfg(test)]
 mod tests;

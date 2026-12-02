@@ -3,13 +3,14 @@
 use satay_split_fixture_client::operations::update_pet::{
     decode_update_pet_response, encode_update_pet,
 };
+use satay_split_fixture_client::runtime::{ResponseParts, StatusCode, http};
 use satay_split_fixture_client::{
     Api, Pet, PetStatus, PetTag, UpdatePetInput, UpdatePetResponse, types,
 };
 
 fn decode(body: &[u8]) -> Pet {
-    let response = satay_runtime::ResponseParts {
-        status: http::StatusCode::OK,
+    let response = ResponseParts {
+        status: StatusCode::OK,
         headers: http::HeaderMap::new(),
         body: body.to_vec(),
     };

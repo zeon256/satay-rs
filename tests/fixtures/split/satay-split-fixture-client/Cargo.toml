@@ -14,5 +14,5 @@ json = ["serde", "dep:serde", "satay-runtime/json"]
 [dependencies]
 http = "1"
 satay-split-fixture-models = { path = "../satay-split-fixture-models", version = "=0.1.0", default-features = false }
-satay-runtime = { path = "../../../../crates/satay-runtime", default-features = false }
+satay-runtime = { path = "../../../../crates/satay-runtime", default-features = false, features = ["json"] }
 serde = { version = "1", optional = true }

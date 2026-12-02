@@ -241,8 +241,9 @@ fn generate_split_spec(name: &str, spec: &str, out: &Path, extra_args: &[&str]) 
 }
 
 #[test]
-fn uri_format_enables_url_feature_only_where_used() {
-    // Model-only URI enables `satay-model/url`, not `satay-runtime/url`.
+fn uri_format_enables_url_feature_on_models_and_client_as_needed() {
+    // Model-only URI enables `satay-model/url` and `satay-runtime/url` so
+    // `<name>-client::runtime::Url` matches `<name>-models::runtime::Url`.
     let model_only = tempfile::tempdir().expect("create temp dir");
     generate_split_spec(
         "model-links",
@@ -286,8 +287,8 @@ components:
         "models manifest should enable satay-model url: {models_manifest}"
     );
     assert!(
-        !client_manifest.contains("features = [\"url\"]"),
-        "client manifest should not enable satay-runtime url: {client_manifest}"
+        client_manifest.contains("features = [\"url\"]"),
+        "client manifest should enable satay-runtime url for model Url re-export: {client_manifest}"
     );
 
     // Operation-only URI enables `satay-runtime/url`, not `satay-model/url`.
@@ -647,4 +648,436 @@ fn split_no_std_models_compile_across_schema_shapes() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+const RUNTIME_REEXPORTS_SPEC: &str = "\
+openapi: 3.1.0
+info:
+  title: Runtime Reexports API
+  version: 1.0.0
+tags:
+  - name: runtime
+    description: Tag colliding with the re-exported runtime module.
+  - name: core
+    description: Tag colliding with Rust's `core` crate name.
+paths:
+  /runtime:
+    get:
+      operationId: runtime
+      tags: [runtime]
+      parameters:
+        - name: day
+          in: query
+          required: true
+          schema:
+            type: string
+            x-satay:
+              parse-as: date
+        - name: at
+          in: query
+          schema:
+            type: string
+            x-satay:
+              parse-as: offset-datetime
+      responses:
+        '200':
+          description: Record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Runtime'
+        '400':
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /operations:
+    get:
+      operationId: operations
+      tags: [core]
+      responses:
+        '204':
+          description: No content
+  /api:
+    get:
+      operationId: api
+      tags: [core]
+      responses:
+        '204':
+          description: No content
+  /types:
+    get:
+      operationId: types
+      tags: [core]
+      responses:
+        '204':
+          description: No content
+components:
+  schemas:
+    Date:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+          x-satay:
+            parse-as: date
+        label:
+          type: string
+    Time:
+      type: object
+      required: [at, label]
+      properties:
+        at:
+          type: string
+          x-satay:
+            parse-as: offset-datetime
+        label:
+          type: string
+    Url:
+      type: object
+      required: [href, label]
+      properties:
+        href:
+          type: string
+          format: uri
+        label:
+          type: string
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+    Formatter:
+      type: object
+      required: [summary]
+      properties:
+        summary:
+          type: string
+    Kind:
+      anyOf:
+        - type: string
+          enum: [fast, slow]
+        - type: string
+    StatusCode:
+      type: object
+      required: [code, label]
+      properties:
+        code:
+          type: integer
+          format: int32
+        label:
+          type: string
+        sentinel_day:
+          type: string
+          x-satay:
+            parse-as: date
+            none-if: ['-']
+    Bounds:
+      type: string
+      x-satay:
+        parse-as: integer-range
+    Runtime:
+      type: object
+      required: [date, time, url, status, formatter, kind, bounds, extra]
+      properties:
+        date:
+          $ref: '#/components/schemas/Date'
+        time:
+          $ref: '#/components/schemas/Time'
+        url:
+          $ref: '#/components/schemas/Url'
+        status:
+          $ref: '#/components/schemas/StatusCode'
+        formatter:
+          $ref: '#/components/schemas/Formatter'
+        kind:
+          $ref: '#/components/schemas/Kind'
+        bounds:
+          $ref: '#/components/schemas/Bounds'
+        extra: {}
+";
+
+const MODELS_CONSUMER_LIB: &str = r#"
+#[cfg(test)]
+mod tests {
+    use reexport_check_models::runtime::{
+        self, Date as RuntimeDate, JsonValue, OffsetDateTime, ParseRangeError, StringStorage,
+        Url as RuntimeUrl,
+    };
+    use reexport_check_models::{
+        Bounds, Date, Error, Formatter, Kind, Runtime, StatusCode, Time, Url,
+    };
+
+    fn accepts_storage<S: StringStorage>(_value: &Error<S>) {}
+
+    #[test]
+    fn constructs_models_with_reexported_runtime_types_only() {
+        let day = RuntimeDate::from_calendar_date(2026, runtime::time::Month::December, 2)
+            .expect("valid calendar date");
+        let at = OffsetDateTime::from_unix_timestamp(1_700_000_000).expect("valid timestamp");
+        let href = RuntimeUrl::parse("https://example.test/runtime").expect("valid url");
+        let bounds = Bounds::try_from("1-5".to_owned()).expect("valid range");
+        let bad_bounds: Result<Bounds, ParseRangeError> = Bounds::try_from("1-2-3".to_owned());
+        assert!(bad_bounds.is_err());
+
+        let record = Runtime {
+            date: Date {
+                value: day,
+                label: "today".to_owned(),
+            },
+            time: Time {
+                at,
+                label: "now".to_owned(),
+            },
+            url: Url {
+                href,
+                label: "home".to_owned(),
+            },
+            status: StatusCode {
+                code: 200,
+                label: "ok".to_owned(),
+                sentinel_day: None,
+            },
+            formatter: Formatter {
+                summary: "passed".to_owned(),
+            },
+            kind: Kind::Fast,
+            bounds,
+            extra: JsonValue::Bool(true),
+        };
+        assert_eq!(record.date.value.year(), 2026);
+        assert_eq!(record.url.href.host_str(), Some("example.test"));
+
+        let err = Error {
+            message: "bad request".to_owned(),
+        };
+        accepts_storage(&err);
+    }
+}
+"#;
+
+const CLIENT_CONSUMER_LIB: &str = r#"
+#[cfg(test)]
+mod tests {
+    use reexport_check_client::runtime::{
+        self, Action, Date as RuntimeDate, Error as RuntimeError, OffsetDateTime, ResponseParts,
+        StatusCode as HttpStatusCode, Url as RuntimeUrl,
+    };
+    use reexport_check_client::{
+        Api, Date, Error, Runtime, RuntimeResponse, StatusCode, Time, Url,
+    };
+
+    fn build_request<A: Action<RequestBody = Vec<u8>>>(
+        action: A,
+    ) -> Result<runtime::http::Request<Vec<u8>>, RuntimeError> {
+        action.request()
+    }
+
+    #[test]
+    fn builds_requests_and_inspects_unexpected_status_with_reexported_runtime_only() {
+        let day = RuntimeDate::from_calendar_date(2026, runtime::time::Month::December, 2)
+            .expect("valid calendar date");
+        let at = OffsetDateTime::from_unix_timestamp(1_700_000_000).expect("valid timestamp");
+        let _href = RuntimeUrl::parse("https://example.test/ok").expect("valid url");
+
+        // Both the tag `runtime` and operation `runtime` disambiguated cleanly without stripping to `_2`.
+        let api = Api::new();
+        let action = api.runtime_3().runtime_2(day).at(at);
+        let request = build_request(action).expect("build request");
+        assert_eq!(request.method(), runtime::http::Method::GET);
+        assert!(request.uri().to_string().contains("day=2026-12-02"));
+
+        // Local group named `core` and reserved operations (`operations`, `api`, `types`) also work.
+        let _ = api.core().operations_2().request().expect("operations_2 request");
+        let _ = api.core().api_2().request().expect("api_2 request");
+        let _ = api.core().types_2().request().expect("types_2 request");
+
+        let response = ResponseParts {
+            status: HttpStatusCode::IM_A_TEAPOT,
+            headers: runtime::http::HeaderMap::new(),
+            body: b"teapot".as_slice(),
+        };
+        let decoded: RuntimeResponse =
+            reexport_check_client::operations::runtime_2::decode_runtime_2_response(response)
+                .expect("decode unexpected status");
+        match decoded {
+            RuntimeResponse::UnexpectedStatus(status, body) => {
+                assert_eq!(status, HttpStatusCode::IM_A_TEAPOT);
+                assert_eq!(body, b"teapot");
+            }
+            other => panic!("expected UnexpectedStatus, got {other:?}"),
+        }
+
+        // Schema types named Date, Time, Url, Error, StatusCode, Runtime remain accessible.
+        let _ = (
+            std::any::type_name::<Date>(),
+            std::any::type_name::<Time>(),
+            std::any::type_name::<Url>(),
+            std::any::type_name::<Error>(),
+            std::any::type_name::<StatusCode>(),
+            std::any::type_name::<Runtime>(),
+        );
+    }
+}
+"#;
+
+const NO_DEFAULT_CONSUMER_LIB: &str = r#"
+#[cfg(test)]
+mod tests {
+    use reexport_check_client::runtime as client_rt;
+    use reexport_check_models::runtime as models_rt;
+
+    #[test]
+    fn runtime_reexports_work_without_default_features() {
+        let model_url = models_rt::Url::parse("https://example.test/models").expect("url");
+        let client_url = client_rt::Url::parse("https://example.test/client").expect("url");
+        assert_eq!(model_url.host_str(), client_url.host_str());
+
+        let _model_json = models_rt::JsonValue::Null;
+        let _client_json = client_rt::JsonValue::Null;
+        let _status = client_rt::StatusCode::NO_CONTENT;
+        let _day = models_rt::Date::from_calendar_date(2026, models_rt::time::Month::December, 2)
+            .expect("valid date");
+    }
+}
+"#;
+
+fn write_consumer_crate(root: &Path, name: &str, deps: &str, lib_rs: &str) {
+    let dir = root.join(name);
+    fs::create_dir_all(dir.join("src")).expect("create consumer dir");
+    fs::write(
+        dir.join("Cargo.toml"),
+        format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n{deps}"
+        ),
+    )
+    .expect("write consumer Cargo.toml");
+    fs::write(dir.join("src/lib.rs"), lib_rs).expect("write consumer lib.rs");
+}
+
+fn run_workspace_cargo(
+    dir: &Path,
+    target_dir: &Path,
+    args: &[&str],
+    extra_env: (&str, &str),
+    label: &str,
+) {
+    let output = Command::new(env!("CARGO"))
+        .args(args)
+        .env("CARGO_TARGET_DIR", target_dir)
+        .env(extra_env.0, extra_env.1)
+        .current_dir(dir)
+        .output()
+        .unwrap_or_else(|err| panic!("run cargo for {label}: {err}"));
+    assert!(
+        output.status.success(),
+        "{label} failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn downstream_consumers_use_runtime_reexports_without_extra_deps_or_collisions() {
+    let temp = tempfile::tempdir().expect("create temp dir");
+    let model_crate_path = workspace_root().join("crates/satay-model");
+    let runtime_crate_path = workspace_root().join("crates/satay-runtime");
+    generate_split_spec(
+        "reexport-check",
+        RUNTIME_REEXPORTS_SPEC,
+        temp.path(),
+        &[
+            "--model-path",
+            model_crate_path.to_str().expect("utf8 model path"),
+            "--runtime-path",
+            runtime_crate_path.to_str().expect("utf8 runtime path"),
+        ],
+    );
+
+    write_consumer_crate(
+        temp.path(),
+        "models-consumer",
+        "reexport-check-models = { path = \"../reexport-check-models\" }\n",
+        MODELS_CONSUMER_LIB,
+    );
+    write_consumer_crate(
+        temp.path(),
+        "client-consumer",
+        "reexport-check-client = { path = \"../reexport-check-client\" }\n",
+        CLIENT_CONSUMER_LIB,
+    );
+    write_consumer_crate(
+        temp.path(),
+        "no-default-consumer",
+        "reexport-check-models = { path = \"../reexport-check-models\", default-features = false }\n\
+         reexport-check-client = { path = \"../reexport-check-client\", default-features = false }\n",
+        NO_DEFAULT_CONSUMER_LIB,
+    );
+
+    fs::write(
+        temp.path().join("Cargo.toml"),
+        "\
+[workspace]
+resolver = \"3\"
+members = [
+    \"reexport-check-models\",
+    \"reexport-check-client\",
+    \"models-consumer\",
+    \"client-consumer\",
+    \"no-default-consumer\",
+]
+",
+    )
+    .expect("write temp workspace Cargo.toml");
+    fs::copy(
+        workspace_root().join("Cargo.lock"),
+        temp.path().join("Cargo.lock"),
+    )
+    .expect("copy workspace Cargo.lock");
+
+    let target_dir = workspace_root().join("target/generated-tests");
+    run_workspace_cargo(
+        temp.path(),
+        &target_dir,
+        &[
+            "test",
+            "--offline",
+            "--quiet",
+            "-p",
+            "models-consumer",
+            "-p",
+            "client-consumer",
+        ],
+        ("RUSTFLAGS", "-D warnings"),
+        "downstream consumer tests",
+    );
+
+    // Run separately so Cargo does not unify default features from the other consumer crates.
+    run_workspace_cargo(
+        temp.path(),
+        &target_dir,
+        &["test", "--offline", "--quiet", "-p", "no-default-consumer"],
+        ("RUSTFLAGS", "-D warnings"),
+        "no-default-features consumer tests",
+    );
+
+    run_workspace_cargo(
+        temp.path(),
+        &target_dir,
+        &[
+            "doc",
+            "--offline",
+            "--quiet",
+            "--no-deps",
+            "-p",
+            "reexport-check-models",
+            "-p",
+            "reexport-check-client",
+        ],
+        ("RUSTDOCFLAGS", "-D warnings"),
+        "cargo doc on generated split crates",
+    );
 }

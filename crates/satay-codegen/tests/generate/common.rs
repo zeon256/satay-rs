@@ -150,30 +150,29 @@ pub fn run_temp_cargo(crate_dir: &Path, subcommand: &str, extra_args: &[&str], c
 pub fn prepare_temp_lock(crate_dir: &Path, cargo: &str, context: &str) {
     let lock_path = crate_dir.join("Cargo.lock");
     if !lock_path.exists() {
-        // Seed resolved versions so offline lockfile generation does not need registry index data.
+        // Seed resolved versions from the workspace lockfile so temporary crates reuse
+        // the exact cached dependency versions (including any subsequently yanked crates).
         fs::copy(workspace_root().join("Cargo.lock"), &lock_path)
             .expect("copy workspace Cargo.lock");
     }
 
-    let output = process::Command::new(cargo)
-        .arg("generate-lockfile")
+    // Reconcile the copied lockfile for this temporary crate without discarding
+    // existing pinned versions (`cargo generate-lockfile` rebuilds from scratch and
+    // rejects yanked crates from the workspace lockfile).
+    let offline = process::Command::new(cargo)
+        .arg("fetch")
         .arg("--offline")
         .arg("--quiet")
         .current_dir(crate_dir)
         .output()
-        .unwrap_or_else(|err| panic!("prepare lockfile for {context}: {err}"));
+        .unwrap_or_else(|err| panic!("prepare lockfile offline for {context}: {err}"));
 
-    assert!(
-        output.status.success(),
-        "{context} lockfile preparation failed\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
-        output.status,
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    if offline.status.success() {
+        return;
+    }
 
     let output = process::Command::new(cargo)
         .arg("fetch")
-        .arg("--locked")
         .arg("--quiet")
         .current_dir(crate_dir)
         .output()
@@ -181,7 +180,9 @@ pub fn prepare_temp_lock(crate_dir: &Path, cargo: &str, context: &str) {
 
     assert!(
         output.status.success(),
-        "{context} dependency fetch failed\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+        "{context} dependency fetch failed\noffline status: {}\noffline stderr:\n{}\nstatus: {}\nstdout:\n{}\nstderr:\n{}",
+        offline.status,
+        String::from_utf8_lossy(&offline.stderr),
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)

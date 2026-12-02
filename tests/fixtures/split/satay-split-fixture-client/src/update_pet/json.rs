@@ -10,14 +10,14 @@
 
 use super::super::types::Pet;
 use super::parts::{UpdatePetInput, UpdatePetResponse, update_pet_parts};
-use serde::de;
+use ::serde::de;
 pub fn encode_update_pet<
     S: satay_runtime::StringStorage + serde::Serialize + de::DeserializeOwned,
 >(
     input: UpdatePetInput<S>,
 ) -> Result<http::Request<Vec<u8>>, satay_runtime::Error> {
     let parts = update_pet_parts(input)?;
-    satay_runtime::into_json_request(parts)
+    satay_runtime::__private::into_json_request(parts)
 }
 pub fn decode_update_pet_response<
     S: satay_runtime::StringStorage + serde::Serialize + de::DeserializeOwned,
@@ -28,7 +28,7 @@ pub fn decode_update_pet_response<
     match status.as_u16() {
         200 => {
             let body = response.body;
-            let value = satay_runtime::from_json_slice::<Pet<S>>(body)?;
+            let value = satay_runtime::__private::from_json_slice::<Pet<S>>(body)?;
             Ok(UpdatePetResponse::<S>::Ok(value))
         }
         _ => {

@@ -31,11 +31,12 @@ mod consumer {
     fn request_encoding() {
         let parts = operations::get_user::get_user_parts(GetUserInput::<String>::new("user/42").include_details(true)).unwrap();
         assert_eq!(parts.uri, "/users/user%2F42?includeDetails=true");
-        let response = satay_runtime::ResponseParts {
-            status: http::StatusCode::OK,
-            headers: http::HeaderMap::new(),
+        let response = runtime::ResponseParts {
+            status: runtime::StatusCode::OK,
+            headers: runtime::http::HeaderMap::new(),
             body: b"{\"id\":\"42\",\"name\":\"Ada\",\"status\":\"active\"}".to_vec(),
         };
+        let _date = runtime::Date::from_calendar_date(2026, runtime::time::Month::December, 2).unwrap();
         let decoded: GetUserResponse = operations::get_user::decode_get_user_response(response.as_bytes()).unwrap();
         let GetUserResponse::Ok(user) = decoded else { panic!("expected user") };
         assert_eq!(user.id, "42");

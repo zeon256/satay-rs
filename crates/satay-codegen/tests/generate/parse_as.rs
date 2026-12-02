@@ -73,7 +73,7 @@ components:
     // `json`-gated in satay-runtime, so its import carries both features.
     assert!(contains_tokens(
         &types_rs,
-        "#[cfg(all(feature = \"serde\", feature = \"json\"))] use satay_runtime::treat_error_as_none;"
+        "#[cfg(all(feature = \"serde\", feature = \"json\"))] use satay_runtime::__private::treat_error_as_none;"
     ));
 
     let temp = tempfile::tempdir().expect("create temp crate");
@@ -360,11 +360,11 @@ components:
     ));
     assert!(contains_tokens(
         &types_rs,
-        "#[cfg(feature = \"serde\")] use satay_runtime::serde_string::{as_f64, as_u8};"
+        "#[cfg(feature = \"serde\")] use satay_runtime::__private::serde_string::{as_f64, as_u8};"
     ));
     assert!(contains_tokens(
         &types_rs,
-        "#[cfg(feature = \"serde\")] use satay_runtime::serde_string::as_f64::option as as_f64_option;"
+        "#[cfg(feature = \"serde\")] use satay_runtime::__private::serde_string::as_f64::option as as_f64_option;"
     ));
 
     let temp = tempfile::tempdir().expect("create temp crate");
@@ -513,11 +513,11 @@ components:
     ));
     assert!(contains_tokens(
         &types_rs,
-        "#[cfg(feature = \"serde\")] use satay_runtime::serde_string::as_bool;"
+        "#[cfg(feature = \"serde\")] use satay_runtime::__private::serde_string::as_bool;"
     ));
     assert!(contains_tokens(
         &types_rs,
-        "#[cfg(feature = \"serde\")] use satay_runtime::serde_string::as_bool::option as as_bool_option;"
+        "#[cfg(feature = \"serde\")] use satay_runtime::__private::serde_string::as_bool::option as as_bool_option;"
     ));
 
     let temp = tempfile::tempdir().expect("create temp crate");
@@ -577,7 +577,7 @@ paths:
     );
     assert!(contains_tokens(
         find_fn(&parts_rs, "psi_parts"),
-        "satay_runtime::format_date(value)"
+        "satay_runtime::__private::format_date(value)"
     ));
 
     let temp = tempfile::tempdir().expect("create temp crate");
@@ -639,7 +639,7 @@ paths:
     );
     assert!(contains_tokens(
         find_fn(&parts_rs, "psi_parts"),
-        "satay_runtime::format_naive_datetime(value)"
+        "satay_runtime::__private::format_naive_datetime(value)"
     ));
 
     let temp = tempfile::tempdir().expect("create temp crate");
@@ -756,7 +756,7 @@ components:
     );
     assert!(contains_tokens(
         find_fn(&parts_rs, "get_events_parts"),
-        "satay_runtime::format_unix_time(&input.at)"
+        "satay_runtime::__private::format_unix_time(&input.at)"
     ));
 
     let temp = tempfile::tempdir().expect("create temp crate");

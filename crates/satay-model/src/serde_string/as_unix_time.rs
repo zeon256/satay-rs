@@ -2,13 +2,13 @@ use alloc::string::{String, ToString};
 use serde::Deserialize;
 use serde::de::Error as DeError;
 
-use crate::OffsetDateTime;
+use crate::{OffsetDateTime, datetime};
 
 pub fn serialize<S>(value: &OffsetDateTime, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    serializer.serialize_str(&crate::format_unix_time(value))
+    serializer.serialize_str(&datetime::format_unix_time(value))
 }
 
 pub fn deserialize<'de, D>(deserializer: D) -> Result<OffsetDateTime, D::Error>

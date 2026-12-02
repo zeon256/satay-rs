@@ -1240,7 +1240,7 @@ paths:
     let json_rs = parse_rust(file(&files, "read/json.rs"));
     assert!(contains_tokens(
         find_fn(&json_rs, "decode_read_response"),
-        "satay_runtime::from_json_slice::<S>(body)"
+        "satay_runtime::__private::from_json_slice::<S>(body)"
     ));
 
     let request = operation_spec(json!({

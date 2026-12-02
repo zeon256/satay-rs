@@ -9,7 +9,7 @@
 )]
 
 use super::{Api as RootApi, GetPetAction, Pet, UpdatePetAction};
-use serde::de;
+use ::serde::de;
 /// Pet records.
 #[derive(Debug, Clone, Copy)]
 pub struct Api<'a, S: satay_runtime::StringStorage = String> {
