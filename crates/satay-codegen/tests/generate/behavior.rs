@@ -115,7 +115,14 @@ fn generated_constrained_fixture_enforces_openapi_bounds() {
     assert_attr_contains(
         &find_struct(&types_rs, "GetUserUserIdParameter").attrs,
         "nutype::nutype",
-        r#"regex = "^[a-zA-Z0-9-]+$""#,
+        "regex = GET_USER_USER_ID_PARAMETER_PATTERN",
+    );
+    assert!(
+        contains_tokens(
+            &types_rs,
+            r#"static GET_USER_USER_ID_PARAMETER_PATTERN: satay_runtime::Pattern = satay_runtime::Pattern::new(|| satay_runtime::compile_pattern("^[a-zA-Z0-9-]+$"));"#
+        ),
+        "expected static pattern helper for GetUserUserIdParameter"
     );
 
     let temp = tempfile::tempdir().expect("create temp crate");

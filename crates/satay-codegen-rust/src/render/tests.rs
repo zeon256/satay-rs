@@ -213,6 +213,13 @@ fn render_split_without_models_reexports_crate_without_glob() {
     assert_eq!(output.models.len(), 1);
     assert_eq!(output.models[0].relative_path, "lib.rs");
     let models_file = syn::parse_file(&output.models[0].contents).expect("valid models lib.rs");
+    assert!(
+        models_file
+            .attrs
+            .iter()
+            .any(|attr| attr.path().is_ident("no_std")),
+        "expected #![no_std] in split models root"
+    );
     assert_eq!(models_file.items.len(), 0);
 
     let client_lib = output

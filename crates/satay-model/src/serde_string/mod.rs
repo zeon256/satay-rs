@@ -1,5 +1,6 @@
-use std::fmt;
-use std::str::FromStr;
+use alloc::string::{String, ToString};
+use core::fmt;
+use core::str::FromStr;
 
 use serde::Deserialize;
 use serde::de::Error as DeError;
@@ -83,6 +84,7 @@ macro_rules! string_from_str_module {
 macro_rules! string_float_module {
     ($module:ident, $ty:ty) => {
         pub mod $module {
+            use alloc::string::String;
             use serde::Deserialize;
             use serde::de::Error as DeError;
 
@@ -130,6 +132,7 @@ macro_rules! string_float_module {
             }
 
             pub mod option {
+                use alloc::string::String;
                 use serde::Deserialize;
                 use serde::de::Error as DeError;
 

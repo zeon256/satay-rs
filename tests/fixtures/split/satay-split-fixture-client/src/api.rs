@@ -12,8 +12,8 @@ use super::get_pet::{decode_get_pet_response, get_pet_parts};
 use super::update_pet::{decode_update_pet_response, update_pet_parts};
 use super::{GetPetInput, GetPetResponse, Pet, UpdatePetInput, UpdatePetResponse};
 use crate::pets;
+use core::marker;
 use serde::de;
-use std::marker;
 #[derive(Debug, Clone)]
 pub struct Api<S: satay_runtime::StringStorage = String> {
     base_url: String,

@@ -41,21 +41,27 @@ pub(crate) fn models(
     // `serde` feature, even behind a disabled `cfg_attr`.
     if requirements.regex {
         let mut nutype = InlineTable::new();
-        nutype.insert("version", Value::from("0.7"));
+        nutype.insert("version", Value::from("0.8"));
+        nutype.insert("default-features", Value::from(false));
         nutype.insert("features", Value::Array(array(&["regex", "serde"])));
         dependencies["nutype"] = inline_table_item(nutype);
-        dependencies["regex"] = value("1");
     } else if requirements.nutype {
         let mut nutype = InlineTable::new();
-        nutype.insert("version", Value::from("0.7"));
+        nutype.insert("version", Value::from("0.8"));
+        nutype.insert("default-features", Value::from(false));
         nutype.insert("features", Value::Array(array(&["serde"])));
         dependencies["nutype"] = inline_table_item(nutype);
     }
-    dependencies["satay-model"] =
-        runtime_dependency(model_path, requirements.json_value, requirements.url);
+    dependencies["satay-model"] = runtime_dependency(
+        model_path,
+        requirements.json_value,
+        requirements.regex,
+        requirements.url,
+    );
     let mut serde = InlineTable::new();
     serde.insert("version", Value::from("1"));
-    serde.insert("features", Value::Array(array(&["derive"])));
+    serde.insert("default-features", Value::from(false));
+    serde.insert("features", Value::Array(array(&["alloc", "derive"])));
     serde.insert("optional", Value::from(true));
     dependencies["serde"] = inline_table_item(serde);
     doc["dependencies"] = Item::Table(dependencies);
@@ -87,8 +93,12 @@ pub(crate) fn client(
     models_dep.insert("version", Value::from(format!("={PACKAGE_VERSION}")));
     models_dep.insert("default-features", Value::from(false));
     dependencies[&models_pkg] = inline_table_item(models_dep);
-    dependencies["satay-runtime"] =
-        runtime_dependency(runtime_path, requirements.json_value, requirements.url);
+    dependencies["satay-runtime"] = runtime_dependency(
+        runtime_path,
+        requirements.json_value,
+        false,
+        requirements.url,
+    );
     let mut serde = InlineTable::new();
     serde.insert("version", Value::from("1"));
     serde.insert("optional", Value::from(true));
@@ -110,7 +120,7 @@ fn base_manifest(name: &str) -> DocumentMut {
     doc
 }
 
-fn runtime_dependency(path: Option<&str>, json: bool, url: bool) -> Item {
+fn runtime_dependency(path: Option<&str>, json: bool, regex: bool, url: bool) -> Item {
     let mut dep = InlineTable::new();
     match path {
         Some(path) => {
@@ -124,6 +134,9 @@ fn runtime_dependency(path: Option<&str>, json: bool, url: bool) -> Item {
     let mut features = vec![];
     if json {
         features.push("json");
+    }
+    if regex {
+        features.push("regex");
     }
     if url {
         features.push("url");

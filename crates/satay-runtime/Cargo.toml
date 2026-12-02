@@ -13,12 +13,13 @@ rust-version.workspace = true
 default = ["serde", "json", "url"]
 serde = ["dep:serde", "satay-model/serde"]
 json = ["serde", "dep:serde_json", "satay-model/json"]
+regex = ["satay-model/regex"]
 url = ["satay-model/url"]
 
 [dependencies]
 http.workspace = true
-satay-model = { workspace = true, default-features = false }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
+satay-model = { workspace = true, default-features = false, features = ["std"] }
+serde = { workspace = true, features = ["std"], optional = true }
+serde_json = { workspace = true, features = ["std"], optional = true }
 thiserror.workspace = true
 tracing.workspace = true

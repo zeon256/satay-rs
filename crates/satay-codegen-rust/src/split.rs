@@ -70,7 +70,7 @@ pub struct InvalidCrateName(pub String);
 pub struct ModelRequirements {
     /// A validated newtype is rendered with `nutype`.
     pub nutype: bool,
-    /// A validated newtype checks a `pattern`, so `nutype` needs `regex`.
+    /// A validated newtype checks a `pattern`, so `nutype` and `satay-model` need `regex`.
     pub regex: bool,
     /// A model holds a free-form JSON value, so `satay-model/json` is
     /// required even without serde support.

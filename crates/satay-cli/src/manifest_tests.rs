@@ -41,28 +41,23 @@ fn models_manifest_reflects_requirements_and_runtime_source() {
         Some(false)
     );
     assert!(model.get("features").is_none());
-    assert!(minimal["dependencies"].get("satay-runtime").is_none());
-    assert!(minimal["dependencies"].get("nutype").is_none());
-    assert!(minimal["dependencies"].get("regex").is_none());
-
-    let mut nutype_only = ModelRequirements::default();
-    nutype_only.nutype = true;
-    let doc = parse(&models(&options, nutype_only, None));
-    assert!(doc["dependencies"].get("nutype").is_some());
-    assert!(doc["dependencies"].get("regex").is_none());
-
-    let mut with_regex = ModelRequirements::default();
-    with_regex.nutype = true;
-    with_regex.regex = true;
-    let doc = parse(&models(&options, with_regex, None));
-    let nutype_features = doc["dependencies"]["nutype"]["features"]
+    let serde = minimal["dependencies"]["serde"]
+        .as_inline_table()
+        .expect("inline serde dep");
+    assert_eq!(
+        serde.get("default-features").and_then(Value::as_bool),
+        Some(false)
+    );
+    let serde_features = serde["features"]
         .as_array()
-        .expect("nutype features")
+        .expect("serde features")
         .iter()
         .filter_map(Value::as_str)
         .collect::<Vec<_>>();
-    assert_eq!(nutype_features, ["regex", "serde"]);
-    assert_eq!(doc["dependencies"]["regex"].as_str(), Some("1"));
+    assert_eq!(serde_features, ["alloc", "derive"]);
+    assert!(minimal["dependencies"].get("satay-runtime").is_none());
+    assert!(minimal["dependencies"].get("nutype").is_none());
+    assert!(minimal["dependencies"].get("regex").is_none());
 
     let mut lossy_only = ModelRequirements::default();
     lossy_only.treat_error_as_none = true;
@@ -99,6 +94,52 @@ fn models_manifest_reflects_requirements_and_runtime_source() {
         .filter_map(Value::as_str)
         .collect::<Vec<_>>();
     assert_eq!(model_features, ["json", "url"]);
+}
+
+#[test]
+fn models_manifest_configures_no_std_nutype_and_regex() {
+    let options = SplitOptions::new("pets").expect("valid package name");
+
+    let mut nutype_only = ModelRequirements::default();
+    nutype_only.nutype = true;
+    let doc = parse(&models(&options, nutype_only, None));
+    let nutype = doc["dependencies"]["nutype"]
+        .as_inline_table()
+        .expect("inline nutype dep");
+    assert_eq!(nutype.get("version").and_then(Value::as_str), Some("0.8"));
+    assert_eq!(
+        nutype.get("default-features").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert!(doc["dependencies"].get("regex").is_none());
+
+    let mut with_regex = ModelRequirements::default();
+    with_regex.nutype = true;
+    with_regex.regex = true;
+    let doc = parse(&models(&options, with_regex, None));
+    let nutype = doc["dependencies"]["nutype"]
+        .as_inline_table()
+        .expect("inline nutype dep");
+    assert_eq!(nutype.get("version").and_then(Value::as_str), Some("0.8"));
+    assert_eq!(
+        nutype.get("default-features").and_then(Value::as_bool),
+        Some(false)
+    );
+    let nutype_features = nutype["features"]
+        .as_array()
+        .expect("nutype features")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(nutype_features, ["regex", "serde"]);
+    assert!(doc["dependencies"].get("regex").is_none());
+    let model_features = doc["dependencies"]["satay-model"]["features"]
+        .as_array()
+        .expect("model features")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert_eq!(model_features, ["regex"]);
 }
 
 #[test]

@@ -59,6 +59,7 @@ backend_error_mapping! {
     DiscriminatorMappingValueMismatch { context, schema, value, actual },
     DuplicateDiscriminatorValue { context, value },
     InvalidStringLengthBounds { context, min_length, max_length },
+    InvalidStringPattern { context, pattern, reason },
     UniqueItemsUnsupported { context },
     InvalidArrayLengthBounds { context, min_items, max_items },
     UnsupportedKeyword { context, keyword },

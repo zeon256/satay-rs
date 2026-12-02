@@ -470,3 +470,181 @@ fn single_crate_prune_removes_only_stale_generated_files() {
     );
     assert!(handwritten.exists(), "files without the header are kept");
 }
+
+const NOSTD_SHAPES_SPEC: &str = "\
+openapi: 3.1.0
+info:
+  title: No-Std Shapes API
+  version: 1.0.0
+paths:
+  /shapes:
+    get:
+      operationId: getShapes
+      responses:
+        '200':
+          description: Shapes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope'
+components:
+  schemas:
+    foo_ab:
+      type: string
+      pattern: '^[a-z]+$'
+    foo_a_b:
+      type: string
+      pattern: '^[0-9]+$'
+    Age:
+      type: integer
+      minimum: 0
+      maximum: 130
+    Ratio:
+      type: number
+      format: double
+      exclusiveMinimum: 0.0
+      exclusiveMaximum: 1.0
+    Tags:
+      type: array
+      minItems: 1
+      items:
+        type: string
+        minLength: 2
+    Status:
+      anyOf:
+        - type: string
+          enum: [active, paused]
+        - type: string
+    TempRange:
+      type: string
+      x-satay:
+        parse-as: integer-range
+    Coords:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
+    Choice:
+      oneOf:
+        - $ref: '#/components/schemas/Coords'
+        - type: string
+    Envelope:
+      type: object
+      required: [ab, a_b, age, ratio, tags, status, range, coords, choice, updated_at, day, local, hhmm, link]
+      properties:
+        ab:
+          $ref: '#/components/schemas/foo_ab'
+        a_b:
+          $ref: '#/components/schemas/foo_a_b'
+        age:
+          $ref: '#/components/schemas/Age'
+        ratio:
+          $ref: '#/components/schemas/Ratio'
+        tags:
+          $ref: '#/components/schemas/Tags'
+        status:
+          $ref: '#/components/schemas/Status'
+        range:
+          $ref: '#/components/schemas/TempRange'
+        coords:
+          type: string
+          x-satay:
+            parse-as: coordinates
+            target:
+              $ref: '#/components/schemas/Coords'
+            fields: [lat, lng]
+            delimiter: ','
+        choice:
+          $ref: '#/components/schemas/Choice'
+        updated_at:
+          type: string
+          format: date-time
+        day:
+          type: string
+          format: date
+        local:
+          type: string
+          x-satay:
+            parse-as: naive-datetime
+        hhmm:
+          type: string
+          x-satay:
+            parse-as: time
+        link:
+          type: string
+          format: uri
+        flag:
+          type: string
+          x-satay:
+            parse-as: bool
+            true-values: ['Y']
+            false-values: ['N']
+            none-if: ['-']
+        meta:
+          type: object
+          additionalProperties:
+            type: string
+        lenient:
+          type: string
+          format: date
+          x-satay:
+            treat-error-as-none: true
+";
+
+#[test]
+fn split_no_std_models_compile_across_schema_shapes() {
+    let compiled = tempfile::tempdir().expect("create temp dir");
+    let model_crate_path = workspace_root().join("crates/satay-model");
+    let runtime_crate_path = workspace_root().join("crates/satay-runtime");
+    generate_split_spec(
+        "nostd-shapes",
+        NOSTD_SHAPES_SPEC,
+        compiled.path(),
+        &[
+            "--model-path",
+            model_crate_path.to_str().expect("utf8 model path"),
+            "--runtime-path",
+            runtime_crate_path.to_str().expect("utf8 runtime path"),
+        ],
+    );
+    fs::write(
+        compiled.path().join("Cargo.toml"),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"nostd-shapes-models\", \"nostd-shapes-client\"]\n",
+    )
+    .expect("write temp workspace manifest");
+    fs::copy(
+        workspace_root().join("Cargo.lock"),
+        compiled.path().join("Cargo.lock"),
+    )
+    .expect("copy workspace Cargo.lock");
+
+    let target_dir = workspace_root().join("target/generated-tests");
+    let checks: &[&[&str]] = &[
+        &["-p", "nostd-shapes-models", "--no-default-features"],
+        &["-p", "nostd-shapes-models"],
+        &["-p", "nostd-shapes-client", "--no-default-features"],
+        &["-p", "nostd-shapes-client"],
+    ];
+    for args in checks {
+        let output = Command::new(env!("CARGO"))
+            .arg("check")
+            .arg("--offline")
+            .arg("--quiet")
+            .env("CARGO_TARGET_DIR", &target_dir)
+            .env("RUSTFLAGS", "-D warnings")
+            .args(*args)
+            .current_dir(compiled.path())
+            .output()
+            .expect("run cargo check on no_std shapes split crate");
+        assert!(
+            output.status.success(),
+            "cargo check {args:?} failed:\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

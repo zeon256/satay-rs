@@ -12,10 +12,9 @@ json = ["serde", "dep:serde_json", "satay-runtime/json"]
 
 [dependencies]
 http = "1"
-nutype = { version = "0.7", features = ["serde", "regex"] }
-regex = "1"
+nutype = { version = "0.8", default-features = false, features = ["serde", "regex"] }
 reqwest = { version = "0.13.3", features = ["blocking"] }
-satay-runtime = { path = "../../crates/satay-runtime", default-features = false }
+satay-runtime = { path = "../../crates/satay-runtime", default-features = false, features = ["regex"] }
 satay-reqwest = { path = "../../crates/satay-reqwest", features = ["blocking"] }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

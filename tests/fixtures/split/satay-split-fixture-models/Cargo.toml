@@ -11,7 +11,6 @@ default = ["serde"]
 serde = ["dep:serde", "satay-model/serde"]
 
 [dependencies]
-nutype = { version = "0.7", features = ["regex", "serde"] }
-regex = "1"
-satay-model = { path = "../../../../crates/satay-model", default-features = false, features = ["json"] }
-serde = { version = "1", features = ["derive"], optional = true }
+nutype = { version = "0.8", default-features = false, features = ["regex", "serde"] }
+satay-model = { path = "../../../../crates/satay-model", default-features = false, features = ["json", "regex"] }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }

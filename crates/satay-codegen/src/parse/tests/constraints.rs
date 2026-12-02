@@ -134,6 +134,77 @@ components:
 }
 
 #[test]
+fn deduplicates_colliding_pattern_static_names() {
+    let files = generate_valid(
+        r#"
+openapi: 3.1.0
+info:
+  title: Test API
+  version: 1.0.0
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        '204':
+          description: No content
+components:
+  schemas:
+    foo_ab:
+      type: string
+      pattern: '^[a-z]+$'
+    foo_a_b:
+      type: string
+      pattern: '^[0-9]+$'
+"#,
+    );
+
+    let types = parse_rust(file(&files, "types.rs"));
+    let first = find_struct(&types, "FooAb");
+    let second = find_struct(&types, "FooAB");
+    assert_attr_contains(&first.attrs, "nutype::nutype", "regex = FOO_AB_PATTERN");
+    assert_attr_contains(&second.attrs, "nutype::nutype", "regex = FOO_AB_PATTERN_2");
+    assert!(contains_tokens(&types, "static FOO_AB_PATTERN:"));
+    assert!(contains_tokens(&types, "static FOO_AB_PATTERN_2:"));
+}
+
+#[test]
+fn rejects_invalid_string_patterns_during_codegen() {
+    for pattern in ["[", "(?=one)"] {
+        let err = parse_invalid(&format!(
+            r#"
+openapi: 3.1.0
+info:
+  title: Test API
+  version: 1.0.0
+paths:
+  /ping:
+    get:
+      operationId: ping
+      responses:
+        '204':
+          description: No content
+components:
+  schemas:
+    Code:
+      type: string
+      pattern: '{pattern}'
+"#
+        ));
+        assert!(
+            matches!(
+                err,
+                ValidationError::InvalidStringPattern {
+                    pattern: ref actual,
+                    ..
+                } if actual == pattern
+            ),
+            "expected InvalidStringPattern for `{pattern}`, got: {err:?}"
+        );
+    }
+}
+
+#[test]
 fn rejects_inverted_string_length_bounds() {
     let err = parse_invalid(
         r#"

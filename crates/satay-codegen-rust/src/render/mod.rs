@@ -1,5 +1,6 @@
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
+use syn::visit::{self, Visit};
 use syn::{Ident, Item, LitStr, parse_quote};
 use tracing::info;
 
@@ -115,9 +116,10 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> SplitOutput {
     let types_file = types::render_types_file(api, ModelFeatures::Serde, RuntimeCrate::Model);
     let model_requirements = model_requirements(api, types_file.treat_error_as_none);
     let client_requirements = client_requirements(api);
+    let models_file = apply_no_std_models(storage.apply(types_file.file, RuntimeCrate::Model));
     let models = vec![GeneratedFile {
         relative_path: "lib.rs".to_owned(),
-        contents: format_file(storage.apply(types_file.file, RuntimeCrate::Model)),
+        contents: format_file(models_file),
     }];
 
     let models_crate = ident(&options.models_crate());
@@ -143,6 +145,72 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> SplitOutput {
 
 fn has_types(api: &Api) -> bool {
     !api.components.is_empty() || !api.constrained_types.is_empty()
+}
+
+fn apply_no_std_models(mut file: syn::File) -> syn::File {
+    #[derive(Default)]
+    struct AllocImports {
+        alloc_used: bool,
+        string: bool,
+        vec: bool,
+    }
+
+    impl<'ast> Visit<'ast> for AllocImports {
+        fn visit_use_path(&mut self, path: &'ast syn::UsePath) {
+            if path.ident == "alloc" {
+                self.alloc_used = true;
+            }
+            visit::visit_use_path(self, path);
+        }
+
+        fn visit_type_path(&mut self, path: &'ast syn::TypePath) {
+            if path.qself.is_none() && path.path.segments.len() == 1 {
+                let ident = &path.path.segments[0].ident;
+                if ident == "String" {
+                    self.string = true;
+                } else if ident == "Vec" {
+                    self.vec = true;
+                }
+            }
+            visit::visit_type_path(self, path);
+        }
+
+        fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
+            if path.qself.is_none()
+                && let Some(first) = path.path.segments.first()
+            {
+                if first.ident == "String" {
+                    self.string = true;
+                } else if first.ident == "Vec" {
+                    self.vec = true;
+                }
+            }
+            visit::visit_expr_path(self, path);
+        }
+    }
+
+    let mut imports = AllocImports::default();
+    imports.visit_file(&file);
+
+    file.attrs.insert(0, parse_quote!(#![no_std]));
+    let mut prelude: Vec<syn::Item> = vec![];
+    if imports.alloc_used || imports.string || imports.vec {
+        prelude.push(parse_quote!(
+            extern crate alloc;
+        ));
+    }
+    if imports.string {
+        prelude.push(parse_quote!(
+            use alloc::string::String;
+        ));
+    }
+    if imports.vec {
+        prelude.push(parse_quote!(
+            use alloc::vec::Vec;
+        ));
+    }
+    file.items.splice(0..0, prelude);
+    file
 }
 
 fn model_has_type(api: &Api, predicate: fn(&TypeRef) -> bool) -> bool {

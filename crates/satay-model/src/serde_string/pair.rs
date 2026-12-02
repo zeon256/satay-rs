@@ -2,7 +2,7 @@
 ///
 /// The generated model supplies its constructor so the target type keeps its
 /// ordinary object representation and its existing numeric validations.
-use std::fmt;
+use core::fmt;
 
 use serde::{
     de::{Error as DeError, Visitor},

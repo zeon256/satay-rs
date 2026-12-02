@@ -207,6 +207,36 @@ jobs:
           cargo check -p satay-storage --lib --target thumbv7em-none-eabi --no-default-features
           cargo check -p satay-storage --lib --target thumbv7em-none-eabi
 
+  models-no-std:
+    name: Models without std
+    needs: changes
+    if: >-
+      contains(fromJSON(needs.changes.outputs.packages), 'satay-model')
+      || contains(fromJSON(needs.changes.outputs.packages), 'satay-split-fixture-models')
+      || contains(fromJSON(needs.changes.outputs.packages), 'satay-codegen-rust')
+      || contains(fromJSON(needs.changes.outputs.packages), 'satay-codegen')
+      || contains(fromJSON(needs.changes.outputs.packages), 'satay-cli')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Install Rust with bare-metal target
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
+        with:
+          toolchain: stable
+          targets: thumbv7em-none-eabihf
+      - name: Check satay-model and split fixture models without std
+        env:
+          RUSTC_WRAPPER: ""
+        run: |
+          cargo check -p satay-model --lib --target thumbv7em-none-eabihf --no-default-features
+          cargo check -p satay-model --lib --target thumbv7em-none-eabihf --no-default-features --features serde
+          cargo check -p satay-model --lib --target thumbv7em-none-eabihf --no-default-features --features regex
+          cargo check -p satay-model --lib --target thumbv7em-none-eabihf --no-default-features --features url
+          cargo check -p satay-model --lib --target thumbv7em-none-eabihf --no-default-features --features json
+          cargo check -p satay-model --lib --target thumbv7em-none-eabihf --no-default-features --features serde,json,regex,url
+          cargo check -p satay-split-fixture-models --lib --target thumbv7em-none-eabihf --no-default-features
+          cargo check -p satay-split-fixture-models --lib --target thumbv7em-none-eabihf --no-default-features --features serde
+
   test:
     name: Test
     needs: changes
@@ -244,14 +274,18 @@ jobs:
         run: |
           cargo check -p satay-model --all-targets --no-default-features
           cargo check -p satay-model --all-targets --no-default-features --features serde
+          cargo check -p satay-model --all-targets --no-default-features --features regex
           cargo check -p satay-model --all-targets --no-default-features --features url
           cargo check -p satay-model --all-targets --no-default-features --features serde,url
           cargo check -p satay-model --all-targets --no-default-features --features json
+          cargo check -p satay-model --all-targets --no-default-features --features serde,json,regex,url
+          cargo check -p satay-model --all-targets --no-default-features --features std
       - name: Check satay-runtime feature combinations
         if: contains(fromJSON(needs.changes.outputs.packages), 'satay-runtime')
         run: |
           cargo check -p satay-runtime --all-targets --no-default-features
           cargo check -p satay-runtime --all-targets --no-default-features --features serde
+          cargo check -p satay-runtime --all-targets --no-default-features --features regex
           cargo check -p satay-runtime --all-targets --no-default-features --features url
           cargo check -p satay-runtime --all-targets --no-default-features --features serde,url
           cargo check -p satay-runtime --all-targets --no-default-features --features json
@@ -264,7 +298,7 @@ jobs:
 
   result:
     name: QC Result
-    needs: [changes, fmt, clippy, check, dylint, storage-no-std, test]
+    needs: [changes, fmt, clippy, check, dylint, storage-no-std, models-no-std, test]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -277,6 +311,7 @@ jobs:
             ${{ needs.check.result }}
             ${{ needs.dylint.result }}
             ${{ needs.storage-no-std.result }}
+            ${{ needs.models-no-std.result }}
             ${{ needs.test.result }}
         run: |
           set -euo pipefail

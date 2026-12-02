@@ -1,10 +1,18 @@
+#![no_std]
 #![forbid(unsafe_code)]
 
-use std::fmt::Debug;
+extern crate alloc;
+
+use alloc::string::String;
+use core::fmt::Debug;
 
 mod datetime;
+#[cfg(feature = "regex")]
+mod pattern;
 mod range;
 
+#[cfg(feature = "regex")]
+pub use crate::pattern::{Pattern, compile_pattern};
 #[cfg(feature = "json")]
 pub use serde_json::Value as JsonValue;
 pub use time::{Date, OffsetDateTime, PrimitiveDateTime, Time};

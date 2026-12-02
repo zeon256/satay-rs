@@ -43,30 +43,43 @@ pub(super) fn render_types_file(
         .any(|component| matches!(component.kind, ComponentKind::Range(_)));
     let has_map = super::model_has_type(api, TypeRef::contains_map);
     if has_map {
-        items.push(syn::parse_quote!(
-            use std::collections::BTreeMap;
-        ));
+        items.push(match runtime {
+            RuntimeCrate::Model => syn::parse_quote!(
+                use alloc::collections::BTreeMap;
+            ),
+            RuntimeCrate::Runtime => syn::parse_quote!(
+                use std::collections::BTreeMap;
+            ),
+        });
     }
     if has_range {
         items.push(syn::parse_quote!(
-            use std::{convert, fmt};
+            use core::{convert, fmt};
         ));
     } else if has_enum {
         items.push(syn::parse_quote!(
-            use std::fmt;
+            use core::fmt;
         ));
     }
     let std_use_count = items.len();
 
     let mut runtime_serde_imports = BTreeSet::new();
+    let mut used_pattern_statics = BTreeSet::new();
     for component in &api.components {
-        render_component(component, runtime, &mut items, &mut runtime_serde_imports);
+        render_component(
+            component,
+            runtime,
+            &mut items,
+            &mut runtime_serde_imports,
+            &mut used_pattern_statics,
+        );
     }
     for constrained_type in &api.constrained_types {
-        items.push(Item::Struct(constrained::render_constrained_type(
+        items.extend(constrained::render_constrained_type(
             constrained_type,
             runtime,
-        )));
+            &mut used_pattern_statics,
+        ));
     }
 
     let treat_error_as_none_path = format!("{}::treat_error_as_none", runtime.as_str());
@@ -161,6 +174,7 @@ fn render_component(
     runtime: RuntimeCrate,
     items: &mut Vec<syn::Item>,
     runtime_serde_imports: &mut BTreeSet<String>,
+    used_pattern_statics: &mut BTreeSet<String>,
 ) {
     match &component.kind {
         ComponentKind::Struct(fields) => {
@@ -204,10 +218,11 @@ fn render_component(
             items.push(syn::parse_quote!(#(#docs)* pub type #name = #ty;));
         }
         ComponentKind::Nutype(constrained_type) => {
-            items.push(Item::Struct(constrained::render_constrained_type(
+            items.extend(constrained::render_constrained_type(
                 constrained_type,
                 runtime,
-            )));
+                used_pattern_statics,
+            ));
         }
     }
 }

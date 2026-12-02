@@ -1,4 +1,5 @@
-use std::fmt;
+use alloc::string::String;
+use core::fmt;
 
 use serde::de::{Error as DeError, Visitor};
 
@@ -286,7 +287,7 @@ impl Visitor<'_> for MappedBoolNoneIfVisitor<'_> {
     }
 }
 pub mod option {
-    use std::fmt;
+    use core::fmt;
 
     use serde::de::Visitor;
     pub fn serialize<S>(value: &Option<bool>, serializer: S) -> Result<S::Ok, S::Error>
