@@ -120,7 +120,7 @@ fn generated_constrained_fixture_enforces_openapi_bounds() {
     assert!(
         contains_tokens(
             &types_rs,
-            r#"static GET_USER_USER_ID_PARAMETER_PATTERN: satay_runtime::Pattern = satay_runtime::Pattern::new(|| satay_runtime::compile_pattern("^[a-zA-Z0-9-]+$"));"#
+            r#"static GET_USER_USER_ID_PARAMETER_PATTERN: satay_runtime::__private::Pattern = satay_runtime::__private::Pattern::new(|| satay_runtime::__private::compile_pattern("^[a-zA-Z0-9-]+$"));"#
         ),
         "expected static pattern helper for GetUserUserIdParameter"
     );

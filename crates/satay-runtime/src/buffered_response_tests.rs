@@ -1,3 +1,4 @@
+use super::__private::from_json_slice;
 use super::*;
 use http::header::HeaderName;
 use std::borrow::Cow;

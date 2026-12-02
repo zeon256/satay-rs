@@ -16,14 +16,20 @@ use crate::model::{
     ResponseStatus, TypeRef, is_array_type,
 };
 
+const RESERVED_ROOT_MODULES: [&str; 4] = ["api", "operations", "runtime", "types"];
+
 pub(super) fn parse_operations(
     operations: &[CheckedOperation],
     registry: &mut TypeRegistry,
     schemas: &mut SchemaLowerer<'_>,
 ) -> Result<Vec<SatayOperation>, ValidationError> {
+    let mut used_modules = RESERVED_ROOT_MODULES
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
     operations
         .iter()
-        .map(|operation| parse_operation(operation, registry, schemas))
+        .map(|operation| parse_operation(operation, registry, schemas, &mut used_modules))
         .collect()
 }
 
@@ -54,7 +60,10 @@ pub(super) fn parse_api_groups(
         }
     }
 
-    let mut used_modules = BTreeSet::from(["api".to_owned(), "types".to_owned()]);
+    let mut used_modules = RESERVED_ROOT_MODULES
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<BTreeSet<_>>();
     used_modules.extend(operations.iter().map(|operation| operation.fn_name.clone()));
 
     let mut used_accessors = BTreeSet::from([
@@ -158,7 +167,10 @@ fn strip_group_from_operation(operation: &str, group: &str) -> Option<String> {
         .copied()
         .collect::<Vec<_>>()
         .join("_");
-    (!shortened.is_empty()).then(|| function_ident(&shortened))
+    if shortened.is_empty() || shortened.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(function_ident(&shortened))
 }
 
 fn unique_group_ident(
@@ -185,8 +197,9 @@ fn parse_operation(
     operation: &CheckedOperation,
     registry: &mut TypeRegistry,
     schemas: &mut SchemaLowerer<'_>,
+    used_modules: &mut BTreeSet<String>,
 ) -> Result<SatayOperation, ValidationError> {
-    let fn_name = function_ident(&operation.operation_id);
+    let fn_name = unique_ident(function_ident(&operation.operation_id), used_modules);
     let type_prefix = type_ident(&operation.operation_id);
     let input_name = registry.reserve_preferred_type_name([format!("{type_prefix}Input")]);
     let response_name = registry.reserve_preferred_type_name([

@@ -12,8 +12,8 @@ use super::get_pet::{decode_get_pet_response, get_pet_parts};
 use super::update_pet::{decode_update_pet_response, update_pet_parts};
 use super::{GetPetInput, GetPetResponse, Pet, UpdatePetInput, UpdatePetResponse};
 use crate::pets;
-use core::marker;
-use serde::de;
+use ::core::marker;
+use ::serde::de;
 #[derive(Debug, Clone)]
 pub struct Api<S: satay_runtime::StringStorage = String> {
     base_url: String,
@@ -79,7 +79,7 @@ impl<'a, S: satay_runtime::StringStorage + serde::Serialize + de::DeserializeOwn
         let api = self.api;
         let mut parts = get_pet_parts(self.input)?;
         api.apply(&mut parts)?;
-        satay_runtime::into_empty_request(parts)
+        satay_runtime::__private::into_empty_request(parts)
     }
     pub fn decode(
         response: satay_runtime::ResponseParts<&[u8]>,
@@ -131,7 +131,7 @@ impl<'a, S: satay_runtime::StringStorage + serde::Serialize + de::DeserializeOwn
         let api = self.api;
         let mut parts = update_pet_parts(self.input)?;
         api.apply(&mut parts)?;
-        satay_runtime::into_json_request(parts)
+        satay_runtime::__private::into_json_request(parts)
     }
     pub fn decode(
         response: satay_runtime::ResponseParts<&[u8]>,

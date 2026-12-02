@@ -47,8 +47,8 @@ pub(super) fn render_constrained_type(
         let rt = runtime.ident();
         let pattern = lit_str(pattern);
         items.push(parse_quote!(
-            static #pattern_ident: #rt::Pattern =
-                #rt::Pattern::new(|| #rt::compile_pattern(#pattern));
+            static #pattern_ident: #rt::__private::Pattern =
+                #rt::__private::Pattern::new(|| #rt::__private::compile_pattern(#pattern));
         ));
     }
 

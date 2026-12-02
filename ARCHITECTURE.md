@@ -183,7 +183,7 @@ pub(crate) struct SatayParameterGroup {
 
 `normalize/http.rs` would resolve those wire names to validated parameter indices and record them in the IR. Backend lowering and rendering would consume only those resolved values and would not parse extension JSON directly. This documents the intended extension path; parameter-group behavior is not implemented yet.
 
-Operation response projection follows the same boundary. `normalize/http.rs` resolves `x-satay.output` selectors and records `unwrap_required` and `map_required` in the IR's response projection; backend lowering carries the projection and the projected payload type into `ResponseCase`. Generated JSON decoders call `satay_runtime::from_projected_json_slice` to select the wire payload before normal serde deserialization. Rendering never revisits the OpenAPI extension value.
+Operation response projection follows the same boundary. `normalize/http.rs` resolves `x-satay.output` selectors and records `unwrap_required` and `map_required` in the IR's response projection; backend lowering carries the projection and the projected payload type into `ResponseCase`. Generated JSON decoders call `satay_runtime::__private::from_projected_json_slice` to select the wire payload before normal serde deserialization. Rendering never revisits the OpenAPI extension value.
 
 Unsupported OpenAPI features are rejected with `ValidationError` instead of being ignored. Backend lowering and rendering rely on those validation guarantees and use `unreachable!` or `expect` for states that validation should have made impossible.
 

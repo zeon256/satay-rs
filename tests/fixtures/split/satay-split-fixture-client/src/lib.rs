@@ -10,6 +10,10 @@
 
 /// Default Upstream URL
 pub const SERVER_URL: &str = "https://pets.example.com/v1";
+/// Runtime and HTTP types re-exported for working with the generated client.
+pub mod runtime {
+    pub use ::satay_runtime::*;
+}
 /// Where all types, structs and enums are, re-exported from the models crate
 pub use ::satay_split_fixture_models as types;
 pub use types::*;

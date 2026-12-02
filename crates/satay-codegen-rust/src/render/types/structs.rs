@@ -114,7 +114,7 @@ fn field_attrs(
         serde_attrs.push(quote::quote!(deserialize_with = #deserialize));
         serde_attrs.push(quote::quote!(serialize_with = #serialize));
     } else if field.treat_error_as_none {
-        imports.insert(format!("{}::treat_error_as_none", runtime.as_str()));
+        imports.insert(format!("{}::treat_error_as_none", runtime.private_path()));
         serde_attrs.push(quote::quote!(
             deserialize_with = "treat_error_as_none::deserialize"
         ));
@@ -182,7 +182,7 @@ fn render_coordinates_functions(
     runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    imports.insert(format!("{}::serde_string::pair", runtime.as_str()));
+    imports.insert(format!("{}::serde_string::pair", runtime.private_path()));
     let deserialize_name = ident(&coordinates_deserialize_name(field));
     let serialize_name = ident(&coordinates_serialize_name(field));
     let target = ident(codec.target());
@@ -292,7 +292,7 @@ fn coordinates_deserialize_module(
     if !field.required || field.ty.is_option() || field.treat_error_as_none {
         imports.insert(format!(
             "{}::serde_string::pair::option as pair_option",
-            runtime.as_str()
+            runtime.private_path()
         ));
         parse_quote!(pair_option)
     } else {
@@ -369,7 +369,7 @@ fn render_none_if_functions(
         TypeRef::ParsedString(codec) => parse_as_string_serde_leaf(codec.parse_as()),
         _ => unreachable!("validated none-if field must use string-backed parse-as"),
     };
-    let rt = runtime.as_str();
+    let rt = runtime.private_path();
     imports.insert(format!("{rt}::serde_string::{leaf}"));
     let leaf_module = ident(leaf);
     let deserialize_module = if !field.required || field.ty.is_option() {
@@ -493,7 +493,7 @@ fn render_mapped_bool_none_if_functions(
     runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    let rt = runtime.as_str();
+    let rt = runtime.private_path();
     imports.insert(format!("{rt}::serde_string::as_bool"));
     let BoolMappingTokens {
         deserialize_name,
@@ -571,7 +571,7 @@ fn render_optional_mapped_bool_functions(
 ) -> [syn::ImplItemFn; 2] {
     imports.insert(format!(
         "{}::serde_string::as_bool::option as as_bool_option",
-        runtime.as_str()
+        runtime.private_path()
     ));
     let BoolMappingTokens {
         deserialize_name,
@@ -643,7 +643,7 @@ fn render_required_mapped_bool_functions(
     runtime: RuntimeCrate,
     imports: &mut BTreeSet<String>,
 ) -> [syn::ImplItemFn; 2] {
-    imports.insert(format!("{}::serde_string::as_bool", runtime.as_str()));
+    imports.insert(format!("{}::serde_string::as_bool", runtime.private_path()));
     let BoolMappingTokens {
         deserialize_name,
         serialize_name,
@@ -744,7 +744,7 @@ fn parsed_serde_module(
         }
         _ => return None,
     };
-    imports.insert(format!("{}::{parent}", runtime.as_str()));
+    imports.insert(format!("{}::{parent}", runtime.private_path()));
     let module = if !field.required || field.ty.is_option() {
         format!("{parent}::{leaf}::option")
     } else {

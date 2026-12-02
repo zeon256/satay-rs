@@ -208,12 +208,18 @@ components:
     let frequency = find_struct(&types, "ArrivalFrequency");
     assert_field(frequency, "min", "Option<u8>");
     assert_field(frequency, "max", "Option<u8>");
-    assert!(contains_tokens(&types, "satay_runtime::parse_range::<u8>"));
+    assert!(contains_tokens(
+        &types,
+        "satay_runtime::__private::parse_range::<u8>"
+    ));
     assert_field(arrival, "ratio", "ArrivalRatio");
     let ratio = find_struct(&types, "ArrivalRatio");
     assert_field(ratio, "min", "Option<f32>");
     assert_field(ratio, "max", "Option<f32>");
-    assert!(contains_tokens(&types, "satay_runtime::parse_range::<f32>"));
+    assert!(contains_tokens(
+        &types,
+        "satay_runtime::__private::parse_range::<f32>"
+    ));
 }
 
 #[test]
@@ -254,7 +260,7 @@ paths:
     let parts_fn = find_fn(&parts, "psi_parts");
     assert!(contains_tokens(
         parts_fn,
-        "satay_runtime::format_date(value)"
+        "satay_runtime::__private::format_date(value)"
     ));
 }
 
@@ -296,7 +302,7 @@ paths:
     let parts_fn = find_fn(&parts, "psi_parts");
     assert!(contains_tokens(
         parts_fn,
-        "satay_runtime::format_naive_datetime(value)"
+        "satay_runtime::__private::format_naive_datetime(value)"
     ));
 }
 
@@ -886,7 +892,10 @@ components:
     // The operation decode body keeps decoding the whole struct.
     let json = parse_rust(file(&files, "get_arrival/json.rs"));
     let decode = find_fn(&json, "decode_get_arrival_response");
-    assert!(contains_tokens(decode, "satay_runtime::from_json_slice"));
+    assert!(contains_tokens(
+        decode,
+        "satay_runtime::__private::from_json_slice"
+    ));
     let parts = parse_rust(file(&files, "get_arrival/parts.rs"));
     assert_eq!(
         ok_payload(&parts, "GetArrivalResponse"),
@@ -2420,7 +2429,7 @@ components:
     let decode = find_fn(&services_json, "decode_get_services_response");
     assert!(contains_tokens(
         decode,
-        "satay_runtime::from_projected_json_slice"
+        "satay_runtime::__private::from_projected_json_slice"
     ));
     assert!(contains_tokens(decode, r#"(body, "value", None)"#));
 
@@ -2434,7 +2443,7 @@ components:
     let decode = find_fn(&links_json, "decode_get_links_response");
     assert!(contains_tokens(
         decode,
-        "satay_runtime::from_projected_json_slice"
+        "satay_runtime::__private::from_projected_json_slice"
     ));
     assert!(contains_tokens(decode, r#"(body, "value", Some("Link"))"#));
 }

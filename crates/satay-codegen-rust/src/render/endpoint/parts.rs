@@ -84,13 +84,13 @@ fn render_header_statements(operation: &Operation) -> Vec<syn::Stmt> {
         );
         if parameter.required {
             statements.push(parse_quote!(
-                satay_runtime::insert_header(&mut headers, #wire_name, #expr)?;
+                satay_runtime::__private::insert_header(&mut headers, #wire_name, #expr)?;
             ));
         } else {
             let expr = value_expr(parse_quote!(value), &parameter.ty, ValueBase::Borrowed);
             statements.push(parse_quote!(
                 if let Some(value) = &input.#field {
-                    satay_runtime::insert_header(&mut headers, #wire_name, #expr)?;
+                    satay_runtime::__private::insert_header(&mut headers, #wire_name, #expr)?;
                 }
             ));
         }
@@ -143,7 +143,7 @@ fn render_path(operation: &Operation) -> Vec<syn::Stmt> {
                     ValueBase::Owned,
                 );
                 statements.push(parse_quote!(
-                    satay_runtime::append_path_segment(&mut uri, #expr);
+                    satay_runtime::__private::append_path_segment(&mut uri, #expr);
                 ));
             }
         }
@@ -181,14 +181,14 @@ fn render_query_parameter(parameter: &Parameter) -> Vec<syn::Stmt> {
             ValueBase::Owned,
         );
         vec![parse_quote!(
-            satay_runtime::append_query_pair(&mut uri, &mut first_query, #wire_name, #expr);
+            satay_runtime::__private::append_query_pair(&mut uri, &mut first_query, #wire_name, #expr);
         )]
     } else {
         let field = ident(&parameter.rust_name);
         let expr = value_expr(parse_quote!(value), &parameter.ty, ValueBase::Borrowed);
         vec![parse_quote!(
             if let Some(value) = &input.#field {
-                satay_runtime::append_query_pair(&mut uri, &mut first_query, #wire_name, #expr);
+                satay_runtime::__private::append_query_pair(&mut uri, &mut first_query, #wire_name, #expr);
             }
         )]
     }
@@ -206,7 +206,7 @@ fn render_array_query_parameter(parameter: &Parameter, item: &TypeRef) -> Vec<sy
         );
         vec![parse_quote!(
             for value in #values {
-                satay_runtime::append_query_pair(&mut uri, &mut first_query, #wire_name, #value);
+                satay_runtime::__private::append_query_pair(&mut uri, &mut first_query, #wire_name, #value);
             }
         )]
     } else {
@@ -219,7 +219,7 @@ fn render_array_query_parameter(parameter: &Parameter, item: &TypeRef) -> Vec<sy
         vec![parse_quote!(
             if let Some(values) = &input.#field {
                 for value in #values {
-                    satay_runtime::append_query_pair(&mut uri, &mut first_query, #wire_name, #value);
+                    satay_runtime::__private::append_query_pair(&mut uri, &mut first_query, #wire_name, #value);
                 }
             }
         )]
@@ -338,15 +338,15 @@ fn parsed_value_expr(base: syn::Expr, parse_as: ParseAs, base_kind: ValueBase) -
     let ref_arg = ref_arg(base.clone(), base_kind);
     match parse_as {
         ParseAs::Url => parse_quote!(#base.as_str()),
-        ParseAs::Date => parse_quote!(&satay_runtime::format_date(#ref_arg)),
+        ParseAs::Date => parse_quote!(&satay_runtime::__private::format_date(#ref_arg)),
         ParseAs::NaiveDateTime => {
-            parse_quote!(&satay_runtime::format_naive_datetime(#ref_arg))
+            parse_quote!(&satay_runtime::__private::format_naive_datetime(#ref_arg))
         }
         ParseAs::OffsetDateTime => {
-            parse_quote!(&satay_runtime::format_offset_datetime(#ref_arg))
+            parse_quote!(&satay_runtime::__private::format_offset_datetime(#ref_arg))
         }
-        ParseAs::UnixTime => parse_quote!(&satay_runtime::format_unix_time(#ref_arg)),
-        ParseAs::Time => parse_quote!(&satay_runtime::format_time(#ref_arg)),
+        ParseAs::UnixTime => parse_quote!(&satay_runtime::__private::format_unix_time(#ref_arg)),
+        ParseAs::Time => parse_quote!(&satay_runtime::__private::format_time(#ref_arg)),
         ParseAs::U8
         | ParseAs::U16
         | ParseAs::U32
@@ -357,7 +357,7 @@ fn parsed_value_expr(base: syn::Expr, parse_as: ParseAs, base_kind: ValueBase) -
         | ParseAs::I64
         | ParseAs::F32
         | ParseAs::F64 => parse_quote!(&#base.to_string()),
-        ParseAs::Bool => parse_quote!(satay_runtime::format_bool(#ref_arg)),
+        ParseAs::Bool => parse_quote!(satay_runtime::__private::format_bool(#ref_arg)),
     }
 }
 

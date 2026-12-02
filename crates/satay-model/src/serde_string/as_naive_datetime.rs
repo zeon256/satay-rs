@@ -2,13 +2,13 @@ use alloc::string::String;
 use serde::Deserialize;
 use serde::de::Error as DeError;
 
-use crate::PrimitiveDateTime;
+use crate::{PrimitiveDateTime, datetime};
 
 pub fn serialize<S>(value: &PrimitiveDateTime, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    serializer.serialize_str(&crate::format_naive_datetime(value))
+    serializer.serialize_str(&datetime::format_naive_datetime(value))
 }
 
 pub fn deserialize<'de, D>(deserializer: D) -> Result<PrimitiveDateTime, D::Error>
@@ -16,7 +16,7 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = <String as Deserialize>::deserialize(deserializer)?;
-    crate::parse_naive_datetime(&value).map_err(DeError::custom)
+    datetime::parse_naive_datetime(&value).map_err(DeError::custom)
 }
 
 pub fn serialize_none_if<S>(
@@ -37,7 +37,7 @@ pub fn deserialize_none_if<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    super::deserialize_none_if_with(deserializer, none_if, crate::parse_naive_datetime)
+    super::deserialize_none_if_with(deserializer, none_if, datetime::parse_naive_datetime)
 }
 
 pub mod option {
@@ -46,7 +46,7 @@ pub mod option {
     use serde::de::Error as DeError;
 
     use super::super as serde_string;
-    use crate::PrimitiveDateTime;
+    use crate::{PrimitiveDateTime, datetime};
 
     pub fn serialize<S>(value: &Option<PrimitiveDateTime>, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -64,7 +64,7 @@ pub mod option {
     {
         let value = <Option<String> as Deserialize>::deserialize(deserializer)?;
         value
-            .map(|value| crate::parse_naive_datetime(&value).map_err(DeError::custom))
+            .map(|value| datetime::parse_naive_datetime(&value).map_err(DeError::custom))
             .transpose()
     }
 
@@ -78,7 +78,7 @@ pub mod option {
         serde_string::deserialize_option_none_if_with(
             deserializer,
             none_if,
-            crate::parse_naive_datetime,
+            datetime::parse_naive_datetime,
         )
     }
 }

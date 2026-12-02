@@ -26,8 +26,8 @@ satay generate --input openapi.yaml --output crates --split --name pets --rustfm
 
 `--split` writes two packages under the output directory:
 
-- `pets-models`: every schema type, depending on `satay-model` with a single `serde` feature. Crates that only need the models can depend on this package without the client or HTTP/tracing dependencies.
-- `pets-client`: request builders, response decoding and the `Api` entry point. It depends on `pets-models` and re-exports it as `types`, so paths such as `pets_client::Pet` and `pets_client::types::Pet` both work.
+- `pets-models`: every schema type, depending on `satay-model` with a single `serde` feature, plus a `runtime` module re-exporting model value types (`Date`, `OffsetDateTime`, `StringStorage`, `time`, etc.). Crates that only need the models can depend on this package without the client or HTTP/tracing dependencies.
+- `pets-client`: request builders, response decoding, the `Api` entry point, and a `runtime` module re-exporting model, client, and HTTP types (`Date`, `StatusCode`, `Error`, `Action`, `http`, `time`, etc.). It depends on `pets-models` and re-exports it as `types`, so paths such as `pets_client::Pet` and `pets_client::types::Pet` both work.
 
 Neither package declares `[workspace]`; add both to your workspace members. Each `Cargo.toml` is written only when it doesn't exist yet, so you can edit versions and metadata; `--force` overwrites them. The client depends on the models crate at an exact version, so keep both versions in sync.
 

@@ -97,7 +97,7 @@ fn render_decode_arm(response: &ResponseCase, response_name: &syn::Ident) -> syn
 
 fn render_decode_body(response: &ResponseCase, body: &syn::Type) -> syn::Expr {
     let Some(projection) = response.projection.as_ref() else {
-        return parse_quote!(satay_runtime::from_json_slice::<#body>(body)?);
+        return parse_quote!(satay_runtime::__private::from_json_slice::<#body>(body)?);
     };
 
     let unwrap_field = &projection.unwrap_field;
@@ -106,7 +106,7 @@ fn render_decode_body(response: &ResponseCase, body: &syn::Type) -> syn::Expr {
         None => parse_quote!(None),
     };
     parse_quote!(
-        satay_runtime::from_projected_json_slice::<#body>(
+        satay_runtime::__private::from_projected_json_slice::<#body>(
             body,
             #unwrap_field,
             #map_field,

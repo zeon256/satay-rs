@@ -13,9 +13,13 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use core::fmt;
 #[cfg(feature = "serde")]
-use satay_model::serde_string;
+use satay_model::__private::serde_string;
 #[cfg(feature = "serde")]
-use satay_model::treat_error_as_none;
+use satay_model::__private::treat_error_as_none;
+/// Runtime value types re-exported for working with generated models.
+pub mod runtime {
+    pub use ::satay_model::*;
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PetStatus {
@@ -42,8 +46,10 @@ impl fmt::Display for PetStatus {
         f.write_str(self.as_str())
     }
 }
-static PET_TAG_PATTERN: satay_model::Pattern =
-    satay_model::Pattern::new(|| satay_model::compile_pattern("^[a-z][a-z0-9-]*$"));
+static PET_TAG_PATTERN: satay_model::__private::Pattern =
+    satay_model::__private::Pattern::new(|| {
+        satay_model::__private::compile_pattern("^[a-z][a-z0-9-]*$")
+    });
 #[nutype::nutype(
     validate(regex = PET_TAG_PATTERN),
     derive(

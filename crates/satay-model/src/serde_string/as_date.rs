@@ -2,13 +2,13 @@ use alloc::string::String;
 use serde::Deserialize;
 use serde::de::Error as DeError;
 
-use crate::Date;
+use crate::{Date, datetime};
 
 pub fn serialize<S>(value: &Date, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: serde::Serializer,
 {
-    serializer.serialize_str(&crate::format_date(value))
+    serializer.serialize_str(&datetime::format_date(value))
 }
 
 pub fn deserialize<'de, D>(deserializer: D) -> Result<Date, D::Error>
@@ -16,7 +16,7 @@ where
     D: serde::Deserializer<'de>,
 {
     let value = <String as Deserialize>::deserialize(deserializer)?;
-    crate::parse_date(&value).map_err(DeError::custom)
+    datetime::parse_date(&value).map_err(DeError::custom)
 }
 
 pub fn serialize_none_if<S>(
@@ -37,7 +37,7 @@ pub fn deserialize_none_if<'de, D>(
 where
     D: serde::Deserializer<'de>,
 {
-    super::deserialize_none_if_with(deserializer, none_if, crate::parse_date)
+    super::deserialize_none_if_with(deserializer, none_if, datetime::parse_date)
 }
 
 pub mod option {
@@ -46,7 +46,7 @@ pub mod option {
     use serde::de::Error as DeError;
 
     use super::super as serde_string;
-    use crate::Date;
+    use crate::{Date, datetime};
 
     pub fn serialize<S>(value: &Option<Date>, serializer: S) -> Result<S::Ok, S::Error>
     where
@@ -64,7 +64,7 @@ pub mod option {
     {
         let value = <Option<String> as Deserialize>::deserialize(deserializer)?;
         value
-            .map(|value| crate::parse_date(&value).map_err(DeError::custom))
+            .map(|value| datetime::parse_date(&value).map_err(DeError::custom))
             .transpose()
     }
 
@@ -75,6 +75,6 @@ pub mod option {
     where
         D: serde::Deserializer<'de>,
     {
-        serde_string::deserialize_option_none_if_with(deserializer, none_if, crate::parse_date)
+        serde_string::deserialize_option_none_if_with(deserializer, none_if, datetime::parse_date)
     }
 }

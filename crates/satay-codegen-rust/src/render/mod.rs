@@ -55,6 +55,13 @@ impl RuntimeCrate {
         }
     }
 
+    pub(crate) const fn private_path(self) -> &'static str {
+        match self {
+            Self::Runtime => "satay_runtime::__private",
+            Self::Model => "satay_model::__private",
+        }
+    }
+
     pub(crate) fn ident(self) -> Ident {
         ident(self.as_str())
     }
@@ -115,7 +122,7 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> SplitOutput {
 
     let types_file = types::render_types_file(api, ModelFeatures::Serde, RuntimeCrate::Model);
     let model_requirements = model_requirements(api, types_file.treat_error_as_none);
-    let client_requirements = client_requirements(api);
+    let client_requirements = client_requirements(api, model_requirements);
     let models_file = apply_no_std_models(storage.apply(types_file.file, RuntimeCrate::Model));
     let models = vec![GeneratedFile {
         relative_path: "lib.rs".to_owned(),
@@ -210,6 +217,20 @@ fn apply_no_std_models(mut file: syn::File) -> syn::File {
         ));
     }
     file.items.splice(0..0, prelude);
+    let insert_at = file
+        .items
+        .iter()
+        .position(|item| !matches!(item, Item::ExternCrate(_) | Item::Use(_)))
+        .unwrap_or(file.items.len());
+    file.items.insert(
+        insert_at,
+        parse_quote!(
+            /// Runtime value types re-exported for working with generated models.
+            pub mod runtime {
+                pub use ::satay_model::*;
+            }
+        ),
+    );
     file
 }
 
@@ -280,10 +301,11 @@ fn operation_has_type(api: &Api, predicate: fn(&TypeRef) -> bool) -> bool {
     })
 }
 
-fn client_requirements(api: &Api) -> ClientRequirements {
+fn client_requirements(api: &Api, model_requirements: ModelRequirements) -> ClientRequirements {
     ClientRequirements {
-        json_value: operation_has_type(api, TypeRef::contains_json_value),
-        url: operation_has_type(api, TypeRef::contains_url),
+        json_value: model_requirements.json_value
+            || operation_has_type(api, TypeRef::contains_json_value),
+        url: model_requirements.url || operation_has_type(api, TypeRef::contains_url),
     }
 }
 
@@ -352,6 +374,12 @@ fn render_top_mod(api: &Api, types_source: &TypesSource) -> syn::File {
     items.push(parse_quote!(
         /// Default Upstream URL
         pub const SERVER_URL: &str = #server_url;
+    ));
+    items.push(parse_quote!(
+        /// Runtime and HTTP types re-exported for working with the generated client.
+        pub mod runtime {
+            pub use ::satay_runtime::*;
+        }
     ));
 
     let has_types = has_types(api);
@@ -680,9 +708,11 @@ pub fn input_builder_value(value: TokenStream, ty: &TypeRef) -> TokenStream {
 
 pub fn request_from_parts_expr(operation: &Operation) -> syn::Expr {
     match &operation.request_body {
-        Some(body) if body.required => parse_quote!(satay_runtime::into_json_request(parts)),
-        Some(_) => parse_quote!(satay_runtime::into_optional_json_request(parts)),
-        None => parse_quote!(satay_runtime::into_empty_request(parts)),
+        Some(body) if body.required => {
+            parse_quote!(satay_runtime::__private::into_json_request(parts))
+        }
+        Some(_) => parse_quote!(satay_runtime::__private::into_optional_json_request(parts)),
+        None => parse_quote!(satay_runtime::__private::into_empty_request(parts)),
     }
 }
 

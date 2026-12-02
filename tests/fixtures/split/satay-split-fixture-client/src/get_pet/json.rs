@@ -10,12 +10,12 @@
 
 use super::super::types::{ErrorBody, Pet};
 use super::parts::{GetPetInput, GetPetResponse, get_pet_parts};
-use serde::de;
+use ::serde::de;
 pub fn encode_get_pet<S: satay_runtime::StringStorage + serde::Serialize + de::DeserializeOwned>(
     input: GetPetInput<S>,
 ) -> Result<http::Request<Vec<u8>>, satay_runtime::Error> {
     let parts = get_pet_parts(input)?;
-    satay_runtime::into_empty_request(parts)
+    satay_runtime::__private::into_empty_request(parts)
 }
 pub fn decode_get_pet_response<
     S: satay_runtime::StringStorage + serde::Serialize + de::DeserializeOwned,
@@ -26,12 +26,12 @@ pub fn decode_get_pet_response<
     match status.as_u16() {
         200 => {
             let body = response.body;
-            let value = satay_runtime::from_json_slice::<Pet<S>>(body)?;
+            let value = satay_runtime::__private::from_json_slice::<Pet<S>>(body)?;
             Ok(GetPetResponse::<S>::Ok(value))
         }
         404 => {
             let body = response.body;
-            let value = satay_runtime::from_json_slice::<ErrorBody<S>>(body)?;
+            let value = satay_runtime::__private::from_json_slice::<ErrorBody<S>>(body)?;
             Ok(GetPetResponse::<S>::NotFound(value))
         }
         _ => {

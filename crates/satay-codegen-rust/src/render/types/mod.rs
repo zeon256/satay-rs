@@ -82,7 +82,7 @@ pub(super) fn render_types_file(
         ));
     }
 
-    let treat_error_as_none_path = format!("{}::treat_error_as_none", runtime.as_str());
+    let treat_error_as_none_path = format!("{}::treat_error_as_none", runtime.private_path());
     let treat_error_as_none = runtime_serde_imports.contains(&treat_error_as_none_path)
         || api
             .components

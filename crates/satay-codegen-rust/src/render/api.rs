@@ -267,7 +267,7 @@ fn render_apply_api_keys_body(api: &Api) -> TokenStream {
             let wire_name = super::lit_str(&scheme.wire_name);
             quote!(
                 if let Some(value) = &self.#field {
-                    satay_runtime::insert_header(&mut parts.headers, #wire_name, value)?;
+                    satay_runtime::__private::insert_header(&mut parts.headers, #wire_name, value)?;
                 }
             )
         })
@@ -281,7 +281,7 @@ fn render_apply_api_keys_body(api: &Api) -> TokenStream {
             let wire_name = super::lit_str(&scheme.wire_name);
             quote!(
                 if let Some(value) = &self.#field {
-                    satay_runtime::append_query_pair(&mut parts.uri, &mut first_query, #wire_name, value);
+                    satay_runtime::__private::append_query_pair(&mut parts.uri, &mut first_query, #wire_name, value);
                 }
             )
         })

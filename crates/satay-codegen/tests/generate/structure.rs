@@ -367,9 +367,15 @@ components:
     find_method(&api_rs, "Api", "api_key");
     find_method(&api_rs, "Api", "untagged");
     find_struct(&api_rs, "GetUserAction");
-    assert!(contains_tokens(&api_rs, "satay_runtime::insert_header"));
+    assert!(contains_tokens(
+        &api_rs,
+        "satay_runtime::__private::insert_header"
+    ));
     assert!(contains_tokens(&api_rs, r#""AccountKey""#));
-    assert!(contains_tokens(&api_rs, "satay_runtime::append_query_pair"));
+    assert!(contains_tokens(
+        &api_rs,
+        "satay_runtime::__private::append_query_pair"
+    ));
     assert!(contains_tokens(&api_rs, r#""api_key""#));
     assert!(contains_tokens(&api_rs, "parts.uri = format!"));
     assert!(!contains_ident(&api_rs, "reqwest"));

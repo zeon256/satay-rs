@@ -731,7 +731,7 @@ components:
             "404 =>",
             "GetUserResponse::<S>::NotFound",
             "400..=499 =>",
-            "from_json_slice::<ErrorResponse<S>>(body)",
+            "from_json_slice::<ErrorResponse<S>,>(body)",
             "GetUserResponse::<S>::ClientError(status, value)",
             "_ =>",
         ],
