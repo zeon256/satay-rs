@@ -255,3 +255,93 @@ fn optional_projected_fields_preserve_public_types_and_decoding() {
     fs::write(temp.path().join("src/lib.rs"), TEST_CRATE_LIB).unwrap();
     run_temp_cargo(temp.path(), "test", &[], "optional response projections");
 }
+
+#[test]
+fn common_http_status_codes_render_named_variants_and_fallback_for_non_standard() {
+    let spec = r#"
+openapi: 3.1.0
+info:
+  title: Status Variants API
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: listItems
+      responses:
+        '200':
+          description: Success
+        '304':
+          description: Not modified
+        '429':
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RateLimitError'
+        '503':
+          description: Temporarily unavailable
+        '499':
+          description: Non-standard status
+components:
+  schemas:
+    RateLimitError:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string
+"#;
+
+    let files = codegen::generate(spec).expect("generate status variants fixture");
+    let parts = parse_rust(find_file(&files, "list_items/parts.rs"));
+    let response = find_enum(&parts, "ListItemsResponse");
+
+    assert_eq!(
+        variant_names(response),
+        [
+            "Ok",
+            "NotModified",
+            "TooManyRequests",
+            "Status499",
+            "ServiceUnavailable",
+            "UnexpectedStatus",
+        ]
+    );
+    assert!(matches!(variant(response, "Ok").fields, Fields::Unit));
+    assert!(matches!(
+        variant(response, "NotModified").fields,
+        Fields::Unit
+    ));
+    assert_eq!(
+        norm(&variant(response, "TooManyRequests").fields),
+        norm_str("(RateLimitError<S>)")
+    );
+    assert!(matches!(
+        variant(response, "ServiceUnavailable").fields,
+        Fields::Unit
+    ));
+    assert!(matches!(
+        variant(response, "Status499").fields,
+        Fields::Unit
+    ));
+    assert_eq!(
+        norm(&variant(response, "UnexpectedStatus").fields),
+        norm_str("(http::StatusCode, Vec<u8>)")
+    );
+
+    let json = parse_rust(find_file(&files, "list_items/json.rs"));
+    let decode = norm(find_fn(&json, "decode_list_items_response"));
+    for arm in [
+        "200 => Ok(ListItemsResponse::<S>::Ok),",
+        "304 => Ok(ListItemsResponse::<S>::NotModified),",
+        "429 => { let body = response.body; let value = satay_runtime::__private::from_json_slice::<RateLimitError<S>,>(body)?; Ok(ListItemsResponse::<S>::TooManyRequests(value)) }",
+        "499 => Ok(ListItemsResponse::<S>::Status499),",
+        "503 => Ok(ListItemsResponse::<S>::ServiceUnavailable),",
+    ] {
+        assert!(
+            decode.contains(&norm_str(arm)),
+            "expected decode arm `{arm}` in `{decode}`"
+        );
+    }
+}
