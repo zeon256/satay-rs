@@ -12,21 +12,67 @@ pub(crate) fn variant_ident(value: &str) -> String {
     sanitize_ident(&ident, "Value", IdentKind::Type)
 }
 
+/// Variant name for an exact HTTP response status code.
+///
+/// Maps common RFC 7231 / REST HTTP status codes to idiomatic PascalCase names
+/// and falls back to `Status<code>` for everything else. Names are disjoint
+/// from every `response_range_variant_ident` output and from `UnexpectedStatus`
+/// by construction; keep it that way when editing either.
 pub(crate) fn response_variant_ident(status: u16) -> String {
     match status {
-        200 => "Ok".to_owned(),
-        201 => "Created".to_owned(),
-        202 => "Accepted".to_owned(),
-        204 => "NoContent".to_owned(),
-        400 => "BadRequest".to_owned(),
-        401 => "Unauthorized".to_owned(),
-        403 => "Forbidden".to_owned(),
-        404 => "NotFound".to_owned(),
-        409 => "Conflict".to_owned(),
-        422 => "UnprocessableEntity".to_owned(),
-        500 => "InternalServerError".to_owned(),
-        _ => format!("Status{status}"),
+        100 => "Continue",
+        101 => "SwitchingProtocols",
+        103 => "EarlyHints",
+        200 => "Ok",
+        201 => "Created",
+        202 => "Accepted",
+        203 => "NonAuthoritativeInformation",
+        204 => "NoContent",
+        205 => "ResetContent",
+        206 => "PartialContent",
+        300 => "MultipleChoices",
+        301 => "MovedPermanently",
+        302 => "Found",
+        303 => "SeeOther",
+        304 => "NotModified",
+        307 => "TemporaryRedirect",
+        308 => "PermanentRedirect",
+        400 => "BadRequest",
+        401 => "Unauthorized",
+        402 => "PaymentRequired",
+        403 => "Forbidden",
+        404 => "NotFound",
+        405 => "MethodNotAllowed",
+        406 => "NotAcceptable",
+        407 => "ProxyAuthenticationRequired",
+        408 => "RequestTimeout",
+        409 => "Conflict",
+        410 => "Gone",
+        411 => "LengthRequired",
+        412 => "PreconditionFailed",
+        413 => "PayloadTooLarge",
+        414 => "UriTooLong",
+        415 => "UnsupportedMediaType",
+        416 => "RangeNotSatisfiable",
+        417 => "ExpectationFailed",
+        421 => "MisdirectedRequest",
+        422 => "UnprocessableEntity",
+        425 => "TooEarly",
+        426 => "UpgradeRequired",
+        428 => "PreconditionRequired",
+        429 => "TooManyRequests",
+        431 => "RequestHeaderFieldsTooLarge",
+        451 => "UnavailableForLegalReasons",
+        500 => "InternalServerError",
+        501 => "NotImplemented",
+        502 => "BadGateway",
+        503 => "ServiceUnavailable",
+        504 => "GatewayTimeout",
+        505 => "HttpVersionNotSupported",
+        511 => "NetworkAuthenticationRequired",
+        _ => return format!("Status{status}"),
     }
+    .to_owned()
 }
 
 /// Variant name for an OpenAPI `NXX` wildcard response range.

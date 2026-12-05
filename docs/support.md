@@ -25,7 +25,7 @@ Satay targets OpenAPI 3.1.x and a small, typed subset.
 - Optional scalar query and header parameters apply valid schema `default` values when generated inputs are constructed. Numeric, string, boolean, and string-enum defaults are supported; explicit setters override them. Invalid defaults and defaults on unsupported parameter shapes are rejected during generation.
 - Generated `SERVER_URL` from the first OpenAPI `servers` entry.
 - Generated `encode_<operation>` helpers, behind the generated crate's `json` feature, that produce `http::Request<Vec<u8>>`.
-- Generated `decode_<operation>_response` helpers, behind the generated crate's `json` feature, that decode known JSON responses and preserve unknown statuses as `UnexpectedStatus(http::StatusCode, Vec<u8>)`.
+- Generated `decode_<operation>_response` helpers, behind the generated crate's `json` feature, that decode known JSON responses into named PascalCase variants for common RFC 7231 / REST HTTP status codes (falling back to `Status<code>` for unmapped or non-standard codes) and preserve unknown statuses as `UnexpectedStatus(http::StatusCode, Vec<u8>)`.
 - OpenAPI `1XX`–`5XX` wildcard response keys, decoded as range variants (`Informational`, `Success`, `Redirection`, `ClientError`, `ServerError`) carrying the concrete `http::StatusCode` plus the JSON body when one is declared; explicit status codes take precedence over the range covering them.
 - Generated `Api` action builders, behind the generated crate's `json` feature, for base URL, API-key auth, request construction, and response decoding without choosing a transport.
 - Header and query `apiKey` security schemes for generated action builders.
