@@ -246,6 +246,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - name: Setup Rust
         uses: ./.github/actions/setup-rust
+      - name: Fetch workspace crates for offline CLI split tests
+        if: contains(fromJSON(needs.changes.outputs.packages), 'satay-cli')
+        run: cargo fetch --locked
       - name: Test affected packages
         env:
           PACKAGES: ${{ needs.changes.outputs.packages }}
