@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
+use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -43,7 +44,8 @@ struct GenerateCommand {
     #[argh(option, short = 'o')]
     output: PathBuf,
 
-    /// run rustfmt on each generated file.
+    /// run rustfmt on generated files (honors the `RUSTFMT` environment
+    /// variable).
     #[argh(switch)]
     rustfmt: bool,
 
@@ -118,14 +120,18 @@ enum Error {
         source: io::Error,
     },
 
-    #[error("failed to run rustfmt: {source}")]
+    #[error("failed to run `{}`: {source}", program.display())]
     RunRustfmt {
+        program: PathBuf,
         #[source]
         source: io::Error,
     },
 
-    #[error("rustfmt failed for `{}` with status {status}", path.display())]
-    RustfmtFailed { path: PathBuf, status: ExitStatus },
+    #[error("`{}` failed with status {status}", program.display())]
+    RustfmtFailed {
+        program: PathBuf,
+        status: ExitStatus,
+    },
 }
 
 fn main() {
@@ -174,7 +180,13 @@ fn generate(command: &GenerateCommand) -> Result<(), Error> {
         },
     };
     let files = satay_codegen::generate_with(&spec, options)?;
-    write_sources(&command.output, &files, command)?;
+    let written = write_sources(&command.output, &files)?;
+    if command.prune {
+        prune(&command.output, &written)?;
+    }
+    if command.rustfmt {
+        run_rustfmt(&written)?;
+    }
     info!("done");
     Ok(())
 }
@@ -208,8 +220,17 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
         &manifest::client(&options, output.client_requirements, runtime_path),
         command.force,
     )?;
-    write_sources(&models_dir.join("src"), &output.models, command)?;
-    write_sources(&client_dir.join("src"), &output.client, command)?;
+    let models_src = models_dir.join("src");
+    let client_src = client_dir.join("src");
+    let models_written = write_sources(&models_src, &output.models)?;
+    let client_written = write_sources(&client_src, &output.client)?;
+    if command.prune {
+        prune(&models_src, &models_written)?;
+        prune(&client_src, &client_written)?;
+    }
+    if command.rustfmt {
+        run_rustfmt(models_written.iter().chain(&client_written))?;
+    }
     info!("done");
     Ok(())
 }
@@ -238,12 +259,8 @@ fn write_manifest(dir: &Path, contents: &str, force: bool) -> Result<(), Error> 
     fs::write(&path, contents).map_err(|source| Error::WriteOutput { path, source })
 }
 
-/// Writes generated files under `root`, then formats and prunes as requested.
-fn write_sources(
-    root: &Path,
-    files: &[GeneratedFile],
-    command: &GenerateCommand,
-) -> Result<(), Error> {
+/// Writes generated files under `root` and returns the set of written paths.
+fn write_sources(root: &Path, files: &[GeneratedFile]) -> Result<BTreeSet<PathBuf>, Error> {
     let mut written = BTreeSet::new();
     for file in files {
         let path = root.join(&file.relative_path);
@@ -258,17 +275,7 @@ fn write_sources(
         written.insert(path);
     }
 
-    if command.rustfmt {
-        info!("running rustfmt");
-        for path in &written {
-            run_rustfmt(path)?;
-        }
-    }
-
-    if command.prune {
-        prune(root, &written)?;
-    }
-    Ok(())
+    Ok(written)
 }
 
 fn create_dir_all(path: &Path) -> Result<(), Error> {
@@ -350,21 +357,40 @@ fn prune_error(path: &Path, source: io::Error) -> Error {
     }
 }
 
-#[instrument(fields(path = %path.display()), err)]
-fn run_rustfmt(path: &Path) -> Result<(), Error> {
-    let status = ProcessCommand::new("rustfmt")
-        .arg("--edition")
-        .arg("2024")
-        .arg(path)
-        .status()
-        .map_err(|source| Error::RunRustfmt { source })?;
+fn rustfmt_program() -> PathBuf {
+    env::var_os("RUSTFMT")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| PathBuf::from("rustfmt"), PathBuf::from)
+}
+
+#[instrument(skip_all, err)]
+fn run_rustfmt<I, P>(paths: I) -> Result<(), Error>
+where
+    I: IntoIterator<Item = P>,
+    P: AsRef<Path>,
+{
+    let mut paths = paths.into_iter().peekable();
+    if paths.peek().is_none() {
+        return Ok(());
+    }
+
+    let program = rustfmt_program();
+    let mut rustfmt = ProcessCommand::new(&program);
+    rustfmt.arg("--edition").arg("2024").arg("--");
+    let mut files = 0usize;
+    for path in paths {
+        rustfmt.arg(path.as_ref());
+        files += 1;
+    }
+    info!(program = %program.display(), files, "running rustfmt");
+    let status = rustfmt.status().map_err(|source| Error::RunRustfmt {
+        program: program.clone(),
+        source,
+    })?;
 
     if status.success() {
         Ok(())
     } else {
-        Err(Error::RustfmtFailed {
-            path: path.to_owned(),
-            status,
-        })
+        Err(Error::RustfmtFailed { program, status })
     }
 }
