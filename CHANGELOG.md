@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0](https://github.com/zeon256/satay-rs/compare/satay-codegen-rust-v0.17.8...satay-codegen-rust-v0.18.0) - 2026-12-06
+
+### Added
+
+- *(codegen)* [**breaking**] name common HTTP response status variants
+- *(codegen)* re-export runtime value types from generated crates
+
 ## [0.17.8](https://github.com/zeon256/satay-rs/compare/satay-oas3-v0.17.7...satay-oas3-v0.17.8) - 2026-12-02
 
 ### Other
