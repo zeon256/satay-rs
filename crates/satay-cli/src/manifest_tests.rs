@@ -3,7 +3,8 @@ use toml_edit::{DocumentMut, Value};
 
 use crate::manifest::{
     RUNTIME_VERSION, RUST_VERSION, VersionAction, client, client_with_models_version,
-    compare_version_req, models, read_package_version, reconcile_client, reconcile_models,
+    compare_version_req, has_workspace_section, models, read_package_version, reconcile_client,
+    reconcile_models,
 };
 
 fn parse(manifest: &str) -> DocumentMut {
@@ -21,7 +22,7 @@ fn feature_list(doc: &DocumentMut, feature: &str) -> Vec<String> {
 
 #[test]
 fn models_manifest_reflects_requirements_and_runtime_source() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
 
     let minimal = parse(&models(&options, ModelRequirements::default(), None));
     assert_eq!(
@@ -101,7 +102,7 @@ fn models_manifest_reflects_requirements_and_runtime_source() {
 
 #[test]
 fn models_manifest_configures_no_std_nutype_and_regex() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
 
     let mut nutype_only = ModelRequirements::default();
     nutype_only.nutype = true;
@@ -147,7 +148,7 @@ fn models_manifest_configures_no_std_nutype_and_regex() {
 
 #[test]
 fn client_manifest_enables_runtime_features_only_when_needed() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
 
     let plain = parse(&client(&options, ClientRequirements::default(), None));
     assert_eq!(
@@ -186,7 +187,7 @@ fn client_manifest_enables_runtime_features_only_when_needed() {
 
 #[test]
 fn reconcile_fresh_manifests_is_noop() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
 
     let mut full_model = ModelRequirements::default();
     full_model.nutype = true;
@@ -221,8 +222,15 @@ fn reconcile_fresh_manifests_is_noop() {
         (full_client, Some("../satay-runtime")),
     ] {
         let fresh = client(&options, reqs, path);
-        let report =
-            reconcile_client(&fresh, &options, reqs, path, Some("0.1.0")).expect("valid TOML");
+        let report = reconcile_client(
+            &fresh,
+            &options,
+            reqs,
+            path,
+            Some("0.1.0"),
+            "../pets-models",
+        )
+        .expect("valid TOML");
         assert!(
             !report.is_changed(),
             "unexpected changes: {:?}",
@@ -236,7 +244,7 @@ fn reconcile_fresh_manifests_is_noop() {
 
 #[test]
 fn reconcile_models_updates_requirements_while_preserving_custom_sections() {
-    let options = SplitOptions::new("nea").expect("valid package name");
+    let options = SplitOptions::from_base_name("nea").expect("valid package name");
     let existing = format!(
         r#"# Custom top comment
 
@@ -339,7 +347,7 @@ missing-docs = "warn"
 
 #[test]
 fn reconcile_removes_unused_satay_entries_with_warnings() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let existing_models = format!(
         r#"[package]
 name = "pets-models"
@@ -438,6 +446,7 @@ serde = {{ version = "1", optional = true }}
         ClientRequirements::default(),
         None,
         Some("0.5.0"),
+        "../pets-models",
     )
     .expect("valid TOML");
     assert_eq!(client_report.removals.len(), 2);
@@ -453,7 +462,7 @@ serde = {{ version = "1", optional = true }}
 
 #[test]
 fn reconcile_client_syncs_lockstep_models_version_and_preserves_workspace_root() {
-    let options = SplitOptions::new("nea").expect("valid package name");
+    let options = SplitOptions::from_base_name("nea").expect("valid package name");
     let existing = format!(
         r#"[workspace]
 members = ["crates/nea-models"]
@@ -486,6 +495,7 @@ serde = {{ version = "1", optional = true }}
         ClientRequirements::default(),
         None,
         Some("0.8.0"),
+        "crates/nea-models",
     )
     .expect("valid TOML");
     assert!(report.is_changed());
@@ -508,6 +518,7 @@ serde = {{ version = "1", optional = true }}
         ClientRequirements::default(),
         None,
         None,
+        "crates/nea-models",
     )
     .expect("valid TOML");
     assert!(!kept.is_changed());
@@ -515,7 +526,7 @@ serde = {{ version = "1", optional = true }}
 
 #[test]
 fn reconcile_respects_workspace_inheritance() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let models_toml = r#"[package]
 name = "pets-models"
 version.workspace = true
@@ -591,7 +602,7 @@ serde = { workspace = true }
 
 #[test]
 fn reconcile_bumps_older_versions_and_preserves_pins_and_paths() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let existing = r#"[package]
 name = "pets-models"
 version = "0.2.0"
@@ -680,6 +691,7 @@ serde = {{ version = "1.0.210", optional = true }}
         ClientRequirements::default(),
         None,
         Some("0.2.0"),
+        "../pets-models",
     )
     .expect("valid TOML");
     assert!(!future_report.is_changed(), "{:?}", future_report.changes);
@@ -703,7 +715,7 @@ serde = {{ version = "1.0.210", optional = true }}
 
 #[test]
 fn reconcile_preserves_standard_dependency_tables() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let existing = format!(
         r#"[package]
 name = "pets-models"
@@ -747,7 +759,7 @@ optional = true
 
 #[test]
 fn reconcile_handles_snake_case_default_features_without_duplicates() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
 
     // `default_features = false` is already satisfied and left untouched.
     let snake_false = format!(
@@ -821,7 +833,7 @@ serde = {{ version = "1", default-features = false, features = ["alloc", "derive
 
 #[test]
 fn reconcile_preserves_git_runtime_dep_and_strips_git_keys_on_path_override() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let git_models = format!(
         r#"[package]
 name = "pets-models"
@@ -869,7 +881,7 @@ serde = {{ version = "1", default-features = false, features = ["alloc", "derive
 
 #[test]
 fn reconcile_multiline_feature_array_does_not_duplicate_comments() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let existing = format!(
         r#"[package]
 name = "pets-models"
@@ -915,7 +927,7 @@ serde = {{ version = "1", default-features = false, features = ["alloc", "derive
 
 #[test]
 fn reconcile_preserves_inline_comments_on_scalar_updates() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let existing = r#"[package]
 name = "pets-client"
 version = "0.2.0"
@@ -943,6 +955,7 @@ default-features = false
         ClientRequirements::default(),
         None,
         Some("0.2.0"),
+        "../pets-models",
     )
     .expect("valid TOML");
     assert!(report.is_changed());
@@ -970,7 +983,7 @@ default-features = false
 
 #[test]
 fn reconcile_handles_dotted_workspace_keys_and_workspace_models_version() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let dotted_models = r#"[package]
 name = "pets-models"
 version.workspace = true
@@ -1019,6 +1032,7 @@ serde.workspace = true
         ClientRequirements::default(),
         None,
         None,
+        "../pets-models",
     ));
     let fresh_models_dep = fresh_client["dependencies"]["pets-models"]
         .as_inline_table()
@@ -1051,6 +1065,7 @@ serde = { workspace = true, optional = true }
         ClientRequirements::default(),
         None,
         None,
+        "../pets-models",
     )
     .expect("valid TOML");
     let client_doc = parse(&client_report.contents);
@@ -1069,6 +1084,7 @@ serde = { workspace = true, optional = true }
         ClientRequirements::default(),
         None,
         Some("0.8.0+20261206"),
+        "../pets-models",
     ));
     assert_eq!(
         with_build["dependencies"]["pets-models"]["version"].as_str(),
@@ -1078,7 +1094,7 @@ serde = { workspace = true, optional = true }
 
 #[test]
 fn reconcile_treat_error_as_none_to_json_value_and_package_edge_cases() {
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
 
     // Transition from `treat_error_as_none` only -> `treat_error_as_none + json_value`:
     // removes `satay-model/json` from `[features].serde` and enables unconditional `json` dep feature.
@@ -1193,4 +1209,152 @@ fn compare_version_req_handles_pins_ranges_and_incompatibilities() {
         compare_version_req("not-a-version", "1"),
         VersionAction::WarnIncompatible
     );
+}
+
+#[test]
+fn has_workspace_section_detects_workspace_tables_only() {
+    assert!(has_workspace_section(
+        "[workspace]\nmembers = [\"crates/nea-models\"]\n"
+    ));
+    assert!(has_workspace_section(
+        "[workspace.package]\nversion = \"0.1.0\"\n"
+    ));
+    assert!(has_workspace_section(
+        "workspace.members = [\"crates/nea-models\"]\n"
+    ));
+    assert!(has_workspace_section(
+        "workspace = { members = [\"crates/nea-models\"] }\n"
+    ));
+    // Unparseable workspace manifests (typos, merge conflicts) are still protected.
+    assert!(has_workspace_section(
+        "[workspace]\nmembers = [\"crates/nea-models\"]\n<<<<<<< HEAD\n"
+    ));
+    assert!(has_workspace_section("[workspace\nbroken = true\n"));
+
+    assert!(!has_workspace_section(
+        "[package]\nname = \"nea-models\"\nversion.workspace = true\n"
+    ));
+    assert!(!has_workspace_section(
+        "[package]\nname = \"nea-models\"\nversion = \"0.1.0\"\n"
+    ));
+    assert!(!has_workspace_section("[workspaces]\nfoo = 1\n"));
+    assert!(!has_workspace_section(
+        "# [workspace]\n[package\nbroken = true\n"
+    ));
+}
+
+#[test]
+fn read_package_version_supports_inline_package_table() {
+    assert_eq!(
+        read_package_version("package = { name = \"nea-models\", version = \"0.8.0\" }\n")
+            .as_deref(),
+        Some("0.8.0")
+    );
+}
+
+#[test]
+fn custom_package_names_and_workspace_root_models_path() {
+    let options = SplitOptions::new("nea-models", "nea-rs").expect("valid custom names");
+    let scaffolded = parse(&client_with_models_version(
+        &options,
+        ClientRequirements::default(),
+        None,
+        Some("0.8.0"),
+        "crates/nea-models",
+    ));
+    assert_eq!(scaffolded["package"]["name"].as_str(), Some("nea-rs"));
+    assert_eq!(
+        scaffolded["dependencies"]["nea-models"]["path"].as_str(),
+        Some("crates/nea-models")
+    );
+    assert_eq!(
+        scaffolded["dependencies"]["nea-models"]["version"].as_str(),
+        Some("=0.8.0")
+    );
+    assert_eq!(
+        feature_list(&scaffolded, "serde"),
+        ["nea-models/serde", "satay-runtime/serde"]
+    );
+
+    // Reconciling a root manifest missing `nea-models` inserts it with `crates/nea-models`.
+    let root_manifest = format!(
+        r#"[workspace]
+members = ["crates/nea-models"]
+
+[package]
+name = "nea-rs"
+version = "0.8.0"
+edition = "2024"
+rust-version = "{RUST_VERSION}"
+
+[dependencies]
+http = "1"
+satay-runtime = {{ version = "{RUNTIME_VERSION}", default-features = false }}
+serde = {{ version = "1", optional = true }}
+"#
+    );
+    let report = reconcile_client(
+        &root_manifest,
+        &options,
+        ClientRequirements::default(),
+        None,
+        Some("0.8.0"),
+        "crates/nea-models",
+    )
+    .expect("valid TOML");
+    assert!(report.is_changed());
+    assert_eq!(report.warnings, Vec::<String>::new());
+    let reconciled = parse(&report.contents);
+    assert!(reconciled.get("workspace").is_some());
+    assert_eq!(
+        reconciled["dependencies"]["nea-models"]["path"].as_str(),
+        Some("crates/nea-models")
+    );
+    assert_eq!(
+        reconciled["dependencies"]["nea-models"]["version"].as_str(),
+        Some("=0.8.0")
+    );
+
+    // Equivalent relative path spellings do not trigger a warning.
+    let equivalent = report.contents.replace(
+        "path = \"crates/nea-models\"",
+        "path = \"./crates/nea-models/\"",
+    );
+    let equiv_report = reconcile_client(
+        &equivalent,
+        &options,
+        ClientRequirements::default(),
+        None,
+        Some("0.8.0"),
+        "crates/nea-models",
+    )
+    .expect("valid TOML");
+    assert!(!equiv_report.is_changed());
+    assert_eq!(equiv_report.warnings, Vec::<String>::new());
+
+    // A genuinely mismatched existing `path` warns while leaving the value untouched.
+    let stale_path = report
+        .contents
+        .replace("path = \"crates/nea-models\"", "path = \"../nea-models\"");
+    let stale_report = reconcile_client(
+        &stale_path,
+        &options,
+        ClientRequirements::default(),
+        None,
+        Some("0.8.0"),
+        "crates/nea-models",
+    )
+    .expect("valid TOML");
+    assert!(!stale_report.is_changed());
+    assert!(
+        stale_report
+            .warnings
+            .iter()
+            .any(|msg| msg.contains("dependencies.nea-models.path")
+                && msg.contains("../nea-models")
+                && msg.contains("crates/nea-models")),
+        "expected mismatched path warning, got {:?}",
+        stale_report.warnings
+    );
+    assert!(stale_report.contents.contains("path = \"../nea-models\""));
 }
