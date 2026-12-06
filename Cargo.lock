@@ -1811,6 +1811,7 @@ version = "0.17.8"
 dependencies = [
  "argh",
  "satay-codegen",
+ "semver",
  "tempfile",
  "thiserror 2.0.19",
  "toml_edit",

@@ -9,7 +9,7 @@ use std::process::{self, Command as ProcessCommand, ExitStatus};
 
 use argh::FromArgs;
 use satay_codegen::{GENERATED_HEADER, GeneratedFile, InvalidCrateName, RootModule, SplitOptions};
-use tracing::{error, info, instrument};
+use tracing::{error, info, instrument, warn};
 use tracing_subscriber::EnvFilter;
 
 mod manifest;
@@ -72,6 +72,11 @@ struct GenerateCommand {
     #[argh(option)]
     runtime_path: Option<String>,
 
+    /// reconcile satay-managed entries in existing `Cargo.toml` files of
+    /// `--split` packages without overwriting custom metadata or edits.
+    #[argh(switch)]
+    sync_manifests: bool,
+
     /// overwrite existing `Cargo.toml` files of `--split` packages.
     #[argh(switch)]
     force: bool,
@@ -106,6 +111,20 @@ enum Error {
         source: io::Error,
     },
 
+    #[error("failed to read manifest `{}`: {source}", path.display())]
+    ReadManifest {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("failed to parse manifest `{}`: {source}", path.display())]
+    ParseManifest {
+        path: PathBuf,
+        #[source]
+        source: toml_edit::TomlError,
+    },
+
     #[error("failed to write `{}`: {source}", path.display())]
     WriteOutput {
         path: PathBuf,
@@ -135,8 +154,10 @@ enum Error {
 }
 
 fn main() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
+        .with_env_filter(filter)
+        .with_writer(io::stderr)
         .init();
 
     let args = argh::from_env();
@@ -146,7 +167,6 @@ fn main() {
     }
 }
 
-#[instrument(err)]
 fn run(args: Args) -> Result<(), Error> {
     match args.command {
         CliCommand::Generate(command) => {
@@ -159,15 +179,16 @@ fn run(args: Args) -> Result<(), Error> {
     }
 }
 
-#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()), err)]
+#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()))]
 fn generate(command: &GenerateCommand) -> Result<(), Error> {
     if command.name.is_some()
         || command.model_path.is_some()
         || command.runtime_path.is_some()
+        || command.sync_manifests
         || command.force
     {
         return Err(Error::Usage(
-            "`--name`, `--model-path`, `--runtime-path` and `--force` require `--split`",
+            "`--name`, `--model-path`, `--runtime-path`, `--sync-manifests` and `--force` require `--split`",
         ));
     }
     let spec = read_spec(&command.input)?;
@@ -191,15 +212,34 @@ fn generate(command: &GenerateCommand) -> Result<(), Error> {
     Ok(())
 }
 
-#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()), err)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ManifestMode {
+    Keep,
+    Sync,
+    Force,
+}
+
+#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()))]
 fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     if command.lib {
         return Err(Error::Usage(
             "`--lib` cannot be combined with `--split`: split packages always use `lib.rs`",
         ));
     }
+    if command.sync_manifests && command.force {
+        return Err(Error::Usage(
+            "`--sync-manifests` cannot be combined with `--force`",
+        ));
+    }
     let Some(name) = &command.name else {
         return Err(Error::Usage("`--split` requires `--name`"));
+    };
+    let manifest_mode = if command.force {
+        ManifestMode::Force
+    } else if command.sync_manifests {
+        ManifestMode::Sync
+    } else {
+        ManifestMode::Keep
     };
     let options = SplitOptions::new(name.as_str())?;
     let spec = read_spec(&command.input)?;
@@ -210,16 +250,38 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     let runtime_path = command.runtime_path.as_deref();
     let models_dir = command.output.join(options.models_package());
     let client_dir = command.output.join(options.client_package());
-    write_manifest(
+    let models_plan = plan_manifest(
         &models_dir,
-        &manifest::models(&options, output.model_requirements, model_path),
-        command.force,
+        manifest_mode,
+        || manifest::models(&options, output.model_requirements, model_path),
+        |existing| {
+            manifest::reconcile_models(existing, &options, output.model_requirements, model_path)
+        },
     )?;
-    write_manifest(
+    let models_version = manifest::read_package_version(&models_plan.contents);
+    let client_plan = plan_manifest(
         &client_dir,
-        &manifest::client(&options, output.client_requirements, runtime_path),
-        command.force,
+        manifest_mode,
+        || {
+            manifest::client_with_models_version(
+                &options,
+                output.client_requirements,
+                runtime_path,
+                models_version.as_deref(),
+            )
+        },
+        |existing| {
+            manifest::reconcile_client(
+                existing,
+                &options,
+                output.client_requirements,
+                runtime_path,
+                models_version.as_deref(),
+            )
+        },
     )?;
+    apply_manifest(&models_plan)?;
+    apply_manifest(&client_plan)?;
     let models_src = models_dir.join("src");
     let client_src = client_dir.join("src");
     let models_written = write_sources(&models_src, &output.models)?;
@@ -243,20 +305,163 @@ fn read_spec(input: &Path) -> Result<String, Error> {
     })
 }
 
-/// Writes a scaffolded manifest unless one exists and `force` is off.
-#[instrument(skip(contents), fields(dir = %dir.display()), err)]
-fn write_manifest(dir: &Path, contents: &str, force: bool) -> Result<(), Error> {
+struct PlannedManifest {
+    dir: PathBuf,
+    path: PathBuf,
+    contents: String,
+    action: ManifestAction,
+}
+
+enum ManifestAction {
+    Scaffold,
+    Keep {
+        changes: Vec<String>,
+        warnings: Vec<String>,
+        invalid_toml: Option<String>,
+    },
+    Sync {
+        write: bool,
+        changes: Vec<String>,
+        removals: Vec<String>,
+        warnings: Vec<String>,
+    },
+}
+
+/// Plans scaffolding, reconciling, or checking a package `Cargo.toml` in memory
+/// without modifying disk so both split manifests are validated before writes.
+fn plan_manifest<S, R>(
+    dir: &Path,
+    mode: ManifestMode,
+    scaffold: S,
+    reconcile: R,
+) -> Result<PlannedManifest, Error>
+where
+    S: FnOnce() -> String,
+    R: FnOnce(&str) -> Result<manifest::ReconcileReport, toml_edit::TomlError>,
+{
     let path = dir.join("Cargo.toml");
-    if !force && path.exists() {
-        info!(
-            path = %path.display(),
-            "keeping existing manifest; pass `--force` to overwrite"
-        );
-        return Ok(());
+    if mode == ManifestMode::Force || !path.exists() {
+        return Ok(PlannedManifest {
+            dir: dir.to_owned(),
+            path,
+            contents: scaffold(),
+            action: ManifestAction::Scaffold,
+        });
     }
-    create_dir_all(dir)?;
-    info!(path = %path.display(), "writing manifest");
-    fs::write(&path, contents).map_err(|source| Error::WriteOutput { path, source })
+
+    let existing = fs::read_to_string(&path).map_err(|source| Error::ReadManifest {
+        path: path.clone(),
+        source,
+    })?;
+
+    match mode {
+        ManifestMode::Keep => {
+            let action = match reconcile(&existing) {
+                Ok(report) => ManifestAction::Keep {
+                    changes: report.changes,
+                    warnings: report.warnings,
+                    invalid_toml: None,
+                },
+                Err(source) => ManifestAction::Keep {
+                    changes: vec![],
+                    warnings: vec![],
+                    invalid_toml: Some(source.to_string()),
+                },
+            };
+            Ok(PlannedManifest {
+                dir: dir.to_owned(),
+                path,
+                contents: existing,
+                action,
+            })
+        }
+        ManifestMode::Sync => {
+            let report = reconcile(&existing).map_err(|source| Error::ParseManifest {
+                path: path.clone(),
+                source,
+            })?;
+            let write = report.is_changed() && report.contents != existing;
+            let contents = if write { report.contents } else { existing };
+            Ok(PlannedManifest {
+                dir: dir.to_owned(),
+                path,
+                contents,
+                action: ManifestAction::Sync {
+                    write,
+                    changes: report.changes,
+                    removals: report.removals,
+                    warnings: report.warnings,
+                },
+            })
+        }
+        ManifestMode::Force => unreachable!("handled above"),
+    }
+}
+
+fn apply_manifest(plan: &PlannedManifest) -> Result<(), Error> {
+    match &plan.action {
+        ManifestAction::Scaffold => {
+            create_dir_all(&plan.dir)?;
+            info!(path = %plan.path.display(), "writing manifest");
+            fs::write(&plan.path, &plan.contents).map_err(|source| Error::WriteOutput {
+                path: plan.path.clone(),
+                source,
+            })?;
+        }
+        ManifestAction::Keep {
+            changes,
+            warnings,
+            invalid_toml,
+        } => {
+            if let Some(error) = invalid_toml {
+                warn!(
+                    path = %plan.path.display(),
+                    error = %error,
+                    "existing manifest is not valid TOML; skipping reconciliation check"
+                );
+                return Ok(());
+            }
+            for warning in warnings {
+                warn!(path = %plan.path.display(), "{warning}");
+            }
+            if changes.is_empty() {
+                info!(path = %plan.path.display(), "existing manifest is up to date");
+            } else {
+                warn!(
+                    path = %plan.path.display(),
+                    changes = %changes.join("; "),
+                    "existing manifest is out of date; pass `--sync-manifests` to reconcile or `--force` to overwrite"
+                );
+            }
+        }
+        ManifestAction::Sync {
+            write,
+            changes,
+            removals,
+            warnings,
+        } => {
+            for removal in removals {
+                warn!(path = %plan.path.display(), "{removal}");
+            }
+            for warning in warnings {
+                warn!(path = %plan.path.display(), "{warning}");
+            }
+            if *write {
+                info!(
+                    path = %plan.path.display(),
+                    changes = %changes.join("; "),
+                    "reconciling manifest"
+                );
+                fs::write(&plan.path, &plan.contents).map_err(|source| Error::WriteOutput {
+                    path: plan.path.clone(),
+                    source,
+                })?;
+            } else {
+                info!(path = %plan.path.display(), "manifest is already up to date");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Writes generated files under `root` and returns the set of written paths.
@@ -288,7 +493,7 @@ fn create_dir_all(path: &Path) -> Result<(), Error> {
 /// Deletes `.rs` files under `root` that start with the generated header but
 /// were not written by this run, then removes directories left empty.
 /// Files without the header are never touched.
-#[instrument(skip(written), fields(root = %root.display()), err)]
+#[instrument(skip(written), fields(root = %root.display()))]
 fn prune(root: &Path, written: &BTreeSet<PathBuf>) -> Result<(), Error> {
     let mut stale = vec![];
     collect_stale(root, written, &mut stale)?;
@@ -363,7 +568,7 @@ fn rustfmt_program() -> PathBuf {
         .map_or_else(|| PathBuf::from("rustfmt"), PathBuf::from)
 }
 
-#[instrument(skip_all, err)]
+#[instrument(skip_all)]
 fn run_rustfmt<I, P>(paths: I) -> Result<(), Error>
 where
     I: IntoIterator<Item = P>,

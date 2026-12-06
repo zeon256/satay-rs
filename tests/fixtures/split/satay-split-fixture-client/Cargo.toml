@@ -1,4 +1,4 @@
-# Scaffolded by satay. Regeneration keeps this file unless run with `--force`.
+# Scaffolded by satay. Pass `--sync-manifests` to reconcile or `--force` to overwrite.
 
 [package]
 name = "satay-split-fixture-client"

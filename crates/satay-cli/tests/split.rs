@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 const NAME: &str = "satay-split-fixture";
 /// `satay-model` relative to the committed models fixture package.
@@ -16,7 +16,7 @@ fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn generate(output: &Path, extra_args: &[&str]) {
+fn generate(output: &Path, extra_args: &[&str]) -> String {
     let output_status = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args(["generate", "--split", "--name", NAME, "--rustfmt"])
         .args(["--model-path", MODEL_PATH])
@@ -26,6 +26,7 @@ fn generate(output: &Path, extra_args: &[&str]) {
         .arg("-o")
         .arg(output)
         .args(extra_args)
+        .env_remove("RUST_LOG")
         .output()
         .expect("run satay generate");
     assert!(
@@ -34,6 +35,7 @@ fn generate(output: &Path, extra_args: &[&str]) {
         output_status.status,
         String::from_utf8_lossy(&output_status.stderr)
     );
+    String::from_utf8_lossy(&output_status.stderr).into_owned()
 }
 
 /// Manifest and `src/**` of both packages under `root`, keyed by relative path.
@@ -114,10 +116,14 @@ fn regeneration_keeps_manifests_and_prunes_only_generated_files() {
     let handwritten = client.join("src/handwritten.rs");
     fs::write(&handwritten, "pub fn kept() {}\n").expect("write handwritten file");
 
-    generate(temp.path(), &["--prune"]);
+    let stderr = generate(temp.path(), &["--prune"]);
     assert_eq!(
         fs::read_to_string(&manifest).expect("read manifest"),
         "# edited\n"
+    );
+    assert!(
+        stderr.contains("--sync-manifests"),
+        "expected out-of-date manifest warning on stderr, got:\n{stderr}"
     );
     assert!(!stale.exists(), "stale generated file is pruned");
     assert!(
@@ -141,9 +147,11 @@ fn cli_rejects_invalid_split_flag_combinations() {
         &["--name", "pets"],
         &["--model-path", "../satay-model"],
         &["--runtime-path", "../satay-runtime"],
+        &["--sync-manifests"],
         &["--force"],
         &["--split"],
         &["--split", "--name", "pets", "--lib"],
+        &["--split", "--name", "pets", "--sync-manifests", "--force"],
         &["--split", "--name", "Pets"],
     ];
 
@@ -1079,5 +1087,296 @@ members = [
         ],
         ("RUSTDOCFLAGS", "-D warnings"),
         "cargo doc on generated split crates",
+    );
+}
+
+const MINIMAL_SYNC_SPEC: &str = "\
+openapi: 3.1.0
+info:
+  title: Sync API
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: getItem
+      responses:
+        '200':
+          description: Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+components:
+  schemas:
+    Item:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+";
+
+const EXPANDED_SYNC_SPEC: &str = "\
+openapi: 3.1.0
+info:
+  title: Sync API
+  version: 1.0.0
+paths:
+  /items:
+    get:
+      operationId: getItem
+      responses:
+        '200':
+          description: Item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+components:
+  schemas:
+    Code:
+      type: string
+      pattern: '^[a-z]+$'
+    Item:
+      type: object
+      required: [id, code, href]
+      properties:
+        id:
+          type: string
+        code:
+          $ref: '#/components/schemas/Code'
+        href:
+          type: string
+          format: uri
+        lenient_date:
+          type: string
+          format: date
+          x-satay:
+            treat-error-as-none: true
+";
+
+fn run_split_command(name: &str, spec_path: &Path, out: &Path, extra_args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args(["generate", "--split", "--name", name])
+        .arg("-i")
+        .arg(spec_path)
+        .arg("-o")
+        .arg(out)
+        .args(extra_args)
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate")
+}
+
+fn check_sync_pair(root: &Path) {
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nresolver = \"3\"\nmembers = [\"sync-check-models\", \"sync-check-client\"]\n",
+    )
+    .expect("write temp workspace Cargo.toml");
+    fs::copy(workspace_root().join("Cargo.lock"), root.join("Cargo.lock"))
+        .expect("copy workspace Cargo.lock");
+    let target_dir = workspace_root().join("target/generated-tests");
+    for args in [
+        &[
+            "check",
+            "--offline",
+            "--quiet",
+            "-p",
+            "sync-check-models",
+            "--no-default-features",
+        ][..],
+        &["check", "--offline", "--quiet", "-p", "sync-check-models"][..],
+        &[
+            "check",
+            "--offline",
+            "--quiet",
+            "-p",
+            "sync-check-client",
+            "--no-default-features",
+        ][..],
+        &["check", "--offline", "--quiet", "-p", "sync-check-client"][..],
+    ] {
+        run_workspace_cargo(
+            root,
+            &target_dir,
+            args,
+            ("RUSTFLAGS", "-D warnings"),
+            "reconciled split crate check",
+        );
+    }
+}
+
+fn assert_contains_all(haystack: &str, needles: &[&str]) {
+    for needle in needles {
+        assert!(
+            haystack.contains(needle),
+            "missing `{needle}` in:\n{haystack}"
+        );
+    }
+}
+
+#[test]
+fn split_sync_manifests_reconciles_spec_changes_and_compiles() {
+    let temp = tempfile::tempdir().expect("create temp dir");
+    let spec_path = temp.path().join("sync.yaml");
+    let model_crate_path = workspace_root().join("crates/satay-model");
+    let runtime_crate_path = workspace_root().join("crates/satay-runtime");
+    fs::write(&spec_path, MINIMAL_SYNC_SPEC).expect("write minimal spec");
+
+    let initial = run_split_command(
+        "sync-check",
+        &spec_path,
+        temp.path(),
+        &[
+            "--model-path",
+            model_crate_path.to_str().expect("utf8 model path"),
+            "--runtime-path",
+            runtime_crate_path.to_str().expect("utf8 runtime path"),
+        ],
+    );
+    assert!(initial.status.success());
+
+    let models_manifest_path = temp.path().join("sync-check-models/Cargo.toml");
+    let client_manifest_path = temp.path().join("sync-check-client/Cargo.toml");
+    let edited_models = fs::read_to_string(&models_manifest_path)
+        .expect("read models manifest")
+        .replace(
+            "version = \"0.1.0\"",
+            "version = \"0.8.0\"\ndescription = \"Custom models crate\"\nlicense = \"MIT\"",
+        )
+        + "\n[dev-dependencies]\n# keep custom dev-deps\n";
+    let edited_client = fs::read_to_string(&client_manifest_path)
+        .expect("read client manifest")
+        .replace(
+            "version = \"0.1.0\"",
+            "version = \"0.8.0\"\ndescription = \"Custom client crate\"\nlicense = \"MIT\"",
+        )
+        .replace("version = \"=0.1.0\"", "version = \"=0.7.0\"")
+        + "\n[dev-dependencies]\n# keep client dev-deps\n";
+    fs::write(&models_manifest_path, &edited_models).expect("write edited models manifest");
+    fs::write(&client_manifest_path, &edited_client).expect("write edited client manifest");
+    fs::write(&spec_path, EXPANDED_SYNC_SPEC).expect("write expanded spec");
+
+    // Default regeneration without `--sync-manifests` keeps files untouched and warns.
+    let dry_run = run_split_command("sync-check", &spec_path, temp.path(), &[]);
+    assert!(dry_run.status.success());
+    assert!(String::from_utf8_lossy(&dry_run.stderr).contains("--sync-manifests"));
+    assert_eq!(
+        fs::read_to_string(&models_manifest_path).expect("read models"),
+        edited_models
+    );
+    assert_eq!(
+        fs::read_to_string(&client_manifest_path).expect("read client"),
+        edited_client
+    );
+
+    // Reconcile with `--sync-manifests` (preserving existing local paths and metadata).
+    let synced = run_split_command("sync-check", &spec_path, temp.path(), &["--sync-manifests"]);
+    assert!(synced.status.success());
+    assert_contains_all(
+        &fs::read_to_string(&models_manifest_path).expect("read synced models"),
+        &[
+            "version = \"0.8.0\"",
+            "description = \"Custom models crate\"",
+            "# keep custom dev-deps",
+            "nutype",
+            "satay-model/json",
+        ],
+    );
+    assert_contains_all(
+        &fs::read_to_string(&client_manifest_path).expect("read synced client"),
+        &[
+            "version = \"0.8.0\"",
+            "version = \"=0.8.0\"",
+            "description = \"Custom client crate\"",
+            "# keep client dev-deps",
+        ],
+    );
+    check_sync_pair(temp.path());
+
+    // Revert spec to minimal: unused Satay entries are removed with warnings.
+    fs::write(&spec_path, MINIMAL_SYNC_SPEC).expect("write minimal spec again");
+    let shrunk = run_split_command("sync-check", &spec_path, temp.path(), &["--sync-manifests"]);
+    assert!(shrunk.status.success());
+    assert!(String::from_utf8_lossy(&shrunk.stderr).contains("remove unused"));
+    let models_shrunk = fs::read_to_string(&models_manifest_path).expect("read shrunk models");
+    let client_shrunk = fs::read_to_string(&client_manifest_path).expect("read shrunk client");
+    assert!(!models_shrunk.contains("nutype") && !models_shrunk.contains("satay-model/json"));
+    assert!(!client_shrunk.contains("\"url\""));
+    assert!(models_shrunk.contains("description = \"Custom models crate\""));
+    assert!(client_shrunk.contains("version = \"=0.8.0\""));
+    check_sync_pair(temp.path());
+
+    // Clean re-run emits no warnings and makes no edits.
+    let clean = run_split_command("sync-check", &spec_path, temp.path(), &["--sync-manifests"]);
+    assert!(clean.status.success());
+    assert_eq!(String::from_utf8_lossy(&clean.stderr).trim(), "");
+    assert_eq!(
+        fs::read_to_string(&models_manifest_path).expect("read models"),
+        models_shrunk
+    );
+    assert_eq!(
+        fs::read_to_string(&client_manifest_path).expect("read client"),
+        client_shrunk
+    );
+}
+
+#[test]
+fn split_invalid_toml_warns_without_sync_and_fails_with_sync() {
+    let temp = tempfile::tempdir().expect("create temp dir");
+    let spec_path = temp.path().join("sync.yaml");
+    fs::write(&spec_path, MINIMAL_SYNC_SPEC).expect("write spec");
+
+    let initial = run_split_command("bad-toml", &spec_path, temp.path(), &[]);
+    assert!(initial.status.success());
+
+    let manifest = temp.path().join("bad-toml-models/Cargo.toml");
+    fs::write(&manifest, "[package\nbroken = true\n").expect("write invalid toml");
+
+    let without_sync = run_split_command("bad-toml", &spec_path, temp.path(), &[]);
+    assert!(without_sync.status.success());
+    let warn_stderr = String::from_utf8_lossy(&without_sync.stderr);
+    assert!(
+        warn_stderr.contains("not valid TOML"),
+        "expected invalid TOML warning on stderr:\n{warn_stderr}"
+    );
+
+    let with_sync = run_split_command("bad-toml", &spec_path, temp.path(), &["--sync-manifests"]);
+    assert!(!with_sync.status.success());
+    let err_stderr = String::from_utf8_lossy(&with_sync.stderr);
+    assert!(
+        err_stderr.contains("failed to parse manifest"),
+        "expected parse error on stderr:\n{err_stderr}"
+    );
+}
+
+#[test]
+fn split_sync_manifests_does_not_partially_write_models_when_client_is_invalid() {
+    let temp = tempfile::tempdir().expect("create temp dir");
+    let spec_path = temp.path().join("sync.yaml");
+    fs::write(&spec_path, MINIMAL_SYNC_SPEC).expect("write spec");
+
+    let initial = run_split_command("atomic-sync", &spec_path, temp.path(), &[]);
+    assert!(initial.status.success());
+
+    let models_manifest = temp.path().join("atomic-sync-models/Cargo.toml");
+    let client_manifest = temp.path().join("atomic-sync-client/Cargo.toml");
+    let original_models = fs::read_to_string(&models_manifest).expect("read models manifest");
+    fs::write(&client_manifest, "[dependencies\nbroken = true\n").expect("corrupt client toml");
+
+    // Evolve spec so models would need an update, then fail on invalid client manifest.
+    fs::write(&spec_path, EXPANDED_SYNC_SPEC).expect("write expanded spec");
+    let failed = run_split_command(
+        "atomic-sync",
+        &spec_path,
+        temp.path(),
+        &["--sync-manifests"],
+    );
+    assert!(!failed.status.success());
+    assert_eq!(
+        fs::read_to_string(&models_manifest).expect("read models manifest"),
+        original_models,
+        "models manifest should not be modified when client manifest fails to parse"
     );
 }
