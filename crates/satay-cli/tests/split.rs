@@ -139,36 +139,264 @@ fn regeneration_keeps_manifests_and_prunes_only_generated_files() {
     );
 }
 
+fn assert_generate_fails_with(args: &[&str], expected_err: &str) {
+    let spec = workspace_root().join("tests/fixtures/split.yaml");
+    let output = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .arg("generate")
+        .arg("-i")
+        .arg(&spec)
+        .args(args)
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate");
+    assert!(
+        !output.status.success(),
+        "expected `{args:?}` to fail with `{expected_err}`"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(expected_err),
+        "expected stderr for `{args:?}` to contain `{expected_err}`, got:\n{stderr}"
+    );
+}
+
 #[test]
 fn cli_rejects_invalid_split_flag_combinations() {
     let temp = tempfile::tempdir().expect("create temp dir");
-    let spec = workspace_root().join("tests/fixtures/split.yaml");
-    let cases: &[&[&str]] = &[
-        &["--name", "pets"],
-        &["--model-path", "../satay-model"],
-        &["--runtime-path", "../satay-runtime"],
-        &["--sync-manifests"],
-        &["--force"],
-        &["--split"],
-        &["--split", "--name", "pets", "--lib"],
-        &["--split", "--name", "pets", "--sync-manifests", "--force"],
-        &["--split", "--name", "Pets"],
+    let out = temp.path().to_str().expect("utf8 temp dir");
+    let cases: &[(&[&str], &str)] = &[
+        (&["--name", "pets"], "require `--split`"),
+        (&["--models-name", "pets-models"], "require `--split`"),
+        (&["--client-name", "pets-rs"], "require `--split`"),
+        (
+            &["--models-output", "crates/pets-models"],
+            "require `--split`",
+        ),
+        (&["--client-output", "."], "require `--split`"),
+        (&["--model-path", "../satay-model"], "require `--split`"),
+        (&["--runtime-path", "../satay-runtime"], "require `--split`"),
+        (&["--sync-manifests"], "require `--split`"),
+        (&["--force"], "require `--split`"),
+        (&["--split"], "requires `--name`"),
+        (
+            &["--split", "--models-name", "pets-models"],
+            "requires `--name`",
+        ),
+        (
+            &["--split", "--client-name", "pets-rs"],
+            "requires `--name`",
+        ),
+        (
+            &["--split", "--name", "pets", "--lib"],
+            "`--lib` cannot be combined",
+        ),
+        (
+            &["--split", "--name", "pets", "--sync-manifests", "--force"],
+            "cannot be combined with `--force`",
+        ),
+        (
+            &["--split", "--name", "pets", "--models-output", ""],
+            "`--models-output` cannot be empty",
+        ),
+        (
+            &["--split", "--name", "pets", "--client-output", ""],
+            "`--client-output` cannot be empty",
+        ),
     ];
 
-    for extra_args in cases {
-        let status = Command::new(env!("CARGO_BIN_EXE_satay"))
-            .arg("generate")
-            .arg("-i")
-            .arg(&spec)
-            .arg("-o")
-            .arg(temp.path())
-            .args(*extra_args)
-            .output()
-            .expect("run satay generate");
-        assert!(
-            !status.status.success(),
-            "expected `{extra_args:?}` to fail"
-        );
+    for (extra_args, expected) in cases {
+        let mut full = vec!["-o", out];
+        full.extend_from_slice(extra_args);
+        assert_generate_fails_with(&full, expected);
+    }
+}
+
+#[test]
+fn cli_rejects_invalid_split_package_names() {
+    let temp = tempfile::tempdir().expect("create temp dir");
+    let out = temp.path().to_str().expect("utf8 temp dir");
+    let cases: &[(&[&str], &str)] = &[
+        (&["--split", "--name", "Pets"], "invalid base package name"),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "nea-rs",
+                "--client-name",
+                "nea-rs",
+            ],
+            "same Cargo crate name",
+        ),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "nea-rs",
+                "--client-name",
+                "nea_rs",
+            ],
+            "same Cargo crate name",
+        ),
+        (
+            &["--split", "--name", "nea", "--models-name", "nea-client"],
+            "same Cargo crate name",
+        ),
+        (
+            &["--split", "--name", "nea", "--client-name", "nea-models"],
+            "same Cargo crate name",
+        ),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "match",
+                "--client-name",
+                "nea-rs",
+            ],
+            "Rust keyword or built-in",
+        ),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "http",
+                "--client-name",
+                "nea-rs",
+            ],
+            "Satay-managed dependency",
+        ),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "nea-models",
+                "--client-name",
+                "serde",
+            ],
+            "Satay-managed dependency",
+        ),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "nea-models",
+                "--client-name",
+                "satay-model",
+            ],
+            "Satay-managed dependency",
+        ),
+        (
+            &[
+                "--split",
+                "--models-name",
+                "nea-models",
+                "--client-name",
+                "nutype",
+            ],
+            "Satay-managed dependency",
+        ),
+    ];
+
+    for (extra_args, expected) in cases {
+        let mut full = vec!["-o", out];
+        full.extend_from_slice(extra_args);
+        assert_generate_fails_with(&full, expected);
+    }
+}
+
+#[test]
+fn cli_rejects_invalid_and_overlapping_split_output_paths() {
+    let cases: &[(&[&str], &str)] = &[
+        (&[], "`--output` is required"),
+        (&["-o", ""], "`--output` cannot be empty"),
+        (&["--split", "--name", "pets"], "requires `--output`"),
+        (
+            &["--split", "--name", "pets", "-o", ""],
+            "`--output` cannot be empty",
+        ),
+        (
+            &["--split", "--name", "pets", "--models-output", "crates/m"],
+            "requires `--output`",
+        ),
+        (
+            &["--split", "--name", "pets", "--client-output", "."],
+            "requires `--output`",
+        ),
+        (
+            &[
+                "--split",
+                "--name",
+                "pets",
+                "--models-output",
+                "same-dir",
+                "--client-output",
+                "same-dir",
+            ],
+            "must be distinct",
+        ),
+        (
+            &[
+                "--split",
+                "--name",
+                "pets",
+                "--models-output",
+                "crates/a",
+                "--client-output",
+                "crates/./b/../a",
+            ],
+            "must be distinct",
+        ),
+        (
+            &[
+                "--split",
+                "--name",
+                "pets",
+                "-o",
+                "crates",
+                "--client-output",
+                "crates/pets-models",
+            ],
+            "must be distinct",
+        ),
+        (
+            &[
+                "--split",
+                "--name",
+                "pets",
+                "--client-output",
+                "root",
+                "--models-output",
+                "root/src",
+            ],
+            "inside the client crate's `src`",
+        ),
+        (
+            &[
+                "--split",
+                "--name",
+                "pets",
+                "--client-output",
+                "root",
+                "--models-output",
+                "root/src/models",
+            ],
+            "inside the client crate's `src`",
+        ),
+        (
+            &[
+                "--split",
+                "--name",
+                "pets",
+                "--models-output",
+                "root",
+                "--client-output",
+                "root/src/client",
+            ],
+            "inside the models crate's `src`",
+        ),
+    ];
+    for (args, expected) in cases {
+        assert_generate_fails_with(args, expected);
     }
 }
 
@@ -1378,5 +1606,375 @@ fn split_sync_manifests_does_not_partially_write_models_when_client_is_invalid()
         fs::read_to_string(&models_manifest).expect("read models manifest"),
         original_models,
         "models manifest should not be modified when client manifest fails to parse"
+    );
+}
+
+fn write_nea_workspace_root(repo: &Path) {
+    fs::write(
+        repo.join("Cargo.toml"),
+        r#"[workspace]
+resolver = "3"
+members = ["crates/nea-models"]
+
+[package]
+name = "nea-rs"
+version = "0.8.0"
+edition = "2024"
+description = "Custom root API client"
+license = "MIT OR Apache-2.0"
+
+[[example]]
+name = "demo"
+path = "examples/demo.rs"
+
+[dev-dependencies]
+# keep root dev-deps
+"#,
+    )
+    .expect("write root Cargo.toml");
+    fs::create_dir_all(repo.join("examples")).expect("create examples dir");
+    fs::write(repo.join("examples/demo.rs"), "fn main() {}\n").expect("write example");
+    fs::create_dir_all(repo.join("src")).expect("create src dir");
+    fs::write(repo.join("src/extra.rs"), "pub fn custom_helper() {}\n")
+        .expect("write handwritten src");
+    fs::write(
+        repo.join("src/stale_generated.rs"),
+        format!(
+            "{}\npub fn removed_op() {{}}\n",
+            satay_codegen::GENERATED_HEADER
+        ),
+    )
+    .expect("write stale generated src");
+}
+
+fn run_nea_root_generate(repo: &Path, spec_path: &Path, extra_args: &[&str]) -> Output {
+    let model_crate_path = workspace_root().join("crates/satay-model");
+    let runtime_crate_path = workspace_root().join("crates/satay-runtime");
+    Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "--split",
+            "--name",
+            "nea",
+            "--client-name",
+            "nea-rs",
+            "-o",
+            "crates",
+            "--client-output",
+            ".",
+        ])
+        .args([
+            "--model-path",
+            model_crate_path.to_str().expect("utf8 model path"),
+            "--runtime-path",
+            runtime_crate_path.to_str().expect("utf8 runtime path"),
+        ])
+        .arg("-i")
+        .arg(spec_path)
+        .args(extra_args)
+        .current_dir(repo)
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate in workspace root")
+}
+
+#[test]
+fn split_custom_names_in_workspace_root_reconciles_and_compiles() {
+    let repo = tempfile::tempdir().expect("create temp repo");
+    let spec_path = repo.path().join("openapi.yaml");
+    fs::write(&spec_path, EXPANDED_SYNC_SPEC).expect("write spec");
+    write_nea_workspace_root(repo.path());
+
+    // Keep-mode warning on a `[workspace]` root must not suggest `--force`.
+    let dry_run = run_nea_root_generate(repo.path(), &spec_path, &[]);
+    assert!(dry_run.status.success());
+    let dry_stderr = String::from_utf8_lossy(&dry_run.stderr);
+    assert!(
+        dry_stderr.contains("--sync-manifests") && !dry_stderr.contains("--force"),
+        "expected workspace keep warning without --force hint, got:\n{dry_stderr}"
+    );
+
+    let run = run_nea_root_generate(repo.path(), &spec_path, &["--sync-manifests", "--prune"]);
+    assert!(
+        run.status.success(),
+        "satay generate failed: {}\n{}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let root_manifest = repo.path().join("Cargo.toml");
+    let root_after = fs::read_to_string(&root_manifest).expect("read root Cargo.toml");
+    assert_contains_all(
+        &root_after,
+        &[
+            "[workspace]",
+            "members = [\"crates/nea-models\"]",
+            "name = \"nea-rs\"",
+            "version = \"0.8.0\"",
+            "description = \"Custom root API client\"",
+            "[[example]]",
+            "# keep root dev-deps",
+            "nea-models = { path = \"crates/nea-models\", version = \"=0.1.0\", default-features = false }",
+        ],
+    );
+    let models_manifest = repo.path().join("crates/nea-models/Cargo.toml");
+    assert!(models_manifest.exists(), "models manifest scaffolded");
+    assert!(
+        repo.path().join("src/extra.rs").exists(),
+        "handwritten file in root src/ preserved"
+    );
+    assert!(
+        !repo.path().join("src/stale_generated.rs").exists(),
+        "stale generated file in root src/ pruned"
+    );
+
+    // `--force` must refuse to overwrite the workspace root manifest and leave both crates intact.
+    let models_before_force = fs::read_to_string(&models_manifest).expect("read models Cargo.toml");
+    let forced = run_nea_root_generate(repo.path(), &spec_path, &["--force"]);
+    assert!(!forced.status.success(), "--force must reject [workspace]");
+    let forced_stderr = String::from_utf8_lossy(&forced.stderr);
+    assert!(
+        forced_stderr.contains("[workspace]") && forced_stderr.contains("--sync-manifests"),
+        "expected workspace refusal error, got:\n{forced_stderr}"
+    );
+    assert_eq!(
+        fs::read_to_string(&root_manifest).expect("read root Cargo.toml"),
+        root_after,
+        "workspace root manifest must not be overwritten"
+    );
+    assert_eq!(
+        fs::read_to_string(&models_manifest).expect("read models Cargo.toml"),
+        models_before_force,
+        "models manifest must not be modified when client --force is refused"
+    );
+
+    // The resulting 2-crate workspace (`nea-rs` + `nea-models`) compiles cleanly across features.
+    fs::copy(
+        workspace_root().join("Cargo.lock"),
+        repo.path().join("Cargo.lock"),
+    )
+    .expect("copy workspace Cargo.lock");
+    let target_dir = workspace_root().join("target/generated-tests");
+    for args in [
+        &[
+            "check",
+            "--offline",
+            "--quiet",
+            "-p",
+            "nea-models",
+            "--no-default-features",
+        ][..],
+        &["check", "--offline", "--quiet", "-p", "nea-models"][..],
+        &[
+            "check",
+            "--offline",
+            "--quiet",
+            "-p",
+            "nea-rs",
+            "--no-default-features",
+        ][..],
+        &["check", "--offline", "--quiet", "-p", "nea-rs"][..],
+    ] {
+        run_workspace_cargo(
+            repo.path(),
+            &target_dir,
+            args,
+            ("RUSTFLAGS", "-D warnings"),
+            "2-crate workspace root check",
+        );
+    }
+}
+
+#[test]
+fn split_explicit_names_and_dirs_without_base_flags_and_redundant_warnings() {
+    let repo = tempfile::tempdir().expect("create temp repo");
+    let spec_path = repo.path().join("openapi.yaml");
+    fs::write(&spec_path, MINIMAL_SYNC_SPEC).expect("write spec");
+
+    // Works with neither `--name` nor `-o` when both explicit names and dirs are given.
+    let explicit = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "--split",
+            "--models-name",
+            "weather-types",
+            "--client-name",
+            "weather-rs",
+            "--models-output",
+            "packages/weather-types",
+            "--client-output",
+            ".",
+        ])
+        .arg("-i")
+        .arg(&spec_path)
+        .current_dir(repo.path())
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate with explicit names and dirs");
+    assert!(
+        explicit.status.success(),
+        "explicit split failed:\n{}",
+        String::from_utf8_lossy(&explicit.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&explicit.stderr).trim(),
+        "",
+        "expected no warnings when no redundant flags are passed"
+    );
+
+    let models_toml = fs::read_to_string(repo.path().join("packages/weather-types/Cargo.toml"))
+        .expect("read models manifest");
+    let client_toml = fs::read_to_string(repo.path().join("Cargo.toml")).expect("read client");
+    assert!(models_toml.contains("name = \"weather-types\""));
+    assert!(client_toml.contains("name = \"weather-rs\""));
+    assert!(client_toml.contains("weather-types = { path = \"packages/weather-types\""));
+
+    let client_lib = fs::read_to_string(repo.path().join("src/lib.rs")).expect("read client lib");
+    assert!(
+        client_lib.contains("pub use ::weather_types as types;"),
+        "expected custom models crate import, got:\n{client_lib}"
+    );
+
+    // Passing redundant `--name` and `-o` alongside both explicit overrides emits warnings.
+    let redundant = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "--split",
+            "--name",
+            "ignored",
+            "--models-name",
+            "weather-types",
+            "--client-name",
+            "weather-rs",
+            "-o",
+            "ignored-dir",
+            "--models-output",
+            "packages/weather-types",
+            "--client-output",
+            ".",
+        ])
+        .arg("-i")
+        .arg(&spec_path)
+        .current_dir(repo.path())
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate with redundant flags");
+    assert!(
+        redundant.status.success(),
+        "redundant-flag split failed:\n{}",
+        String::from_utf8_lossy(&redundant.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&redundant.stderr);
+    assert!(
+        stderr.contains("`--name` is ignored"),
+        "expected redundant --name warning, got:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("`--output` is ignored"),
+        "expected redundant --output warning, got:\n{stderr}"
+    );
+}
+
+#[test]
+fn split_partial_models_overrides_non_overlapping_src_prefix_and_models_root() {
+    let repo = tempfile::tempdir().expect("create temp repo");
+    let spec_path = repo.path().join("openapi.yaml");
+    fs::write(&spec_path, MINIMAL_SYNC_SPEC).expect("write spec");
+
+    // Partial `--models-name` + `--models-output` overrides with sibling `src2` prefix allowed.
+    let partial = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "--split",
+            "--name",
+            "nea",
+            "--models-name",
+            "nea-types",
+            "-o",
+            "crates",
+            "--models-output",
+            "crates/nea-client/src2",
+        ])
+        .arg("-i")
+        .arg(&spec_path)
+        .current_dir(repo.path())
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate with partial models overrides");
+    assert!(
+        partial.status.success(),
+        "partial models override failed:\n{}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
+    let client_toml = fs::read_to_string(repo.path().join("crates/nea-client/Cargo.toml"))
+        .expect("read client manifest");
+    assert!(client_toml.contains("name = \"nea-client\""));
+    assert!(client_toml.contains("nea-types = { path = \"src2\""));
+
+    // Models at workspace root (`.`) and client in `crates/nea-client` -> `path = "../.."`.
+    let root_models = tempfile::tempdir().expect("create temp dir");
+    let root_spec = root_models.path().join("openapi.yaml");
+    fs::write(&root_spec, MINIMAL_SYNC_SPEC).expect("write spec");
+    fs::write(
+        root_models.path().join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/nea-client\"]\n\n[package]\nname = \"nea-models\"\nversion = \"0.3.0\"\nedition = \"2024\"\n",
+    )
+    .expect("write root models workspace manifest");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "--split",
+            "--name",
+            "nea",
+            "--models-output",
+            ".",
+            "--client-output",
+            "crates/nea-client",
+            "--sync-manifests",
+        ])
+        .arg("-i")
+        .arg(&root_spec)
+        .current_dir(root_models.path())
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run satay generate with models at root");
+    assert!(
+        run.status.success(),
+        "models-at-root failed:\n{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let sub_client = fs::read_to_string(root_models.path().join("crates/nea-client/Cargo.toml"))
+        .expect("read sub client manifest");
+    assert!(
+        sub_client.contains("nea-models = { path = \"../..\", version = \"=0.3.0\""),
+        "expected `../..` models path, got:\n{sub_client}"
+    );
+
+    // `--force` refuses `[workspace]` in the models manifest even when it has a syntax error.
+    let broken_root = "[workspace]\nmembers = [\"crates/nea-client\"]\n<<<<<<< HEAD\n";
+    fs::write(root_models.path().join("Cargo.toml"), broken_root).expect("corrupt root manifest");
+    let forced = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "--split",
+            "--name",
+            "nea",
+            "--models-output",
+            ".",
+            "--client-output",
+            "crates/nea-client",
+            "--force",
+        ])
+        .arg("-i")
+        .arg(&root_spec)
+        .current_dir(root_models.path())
+        .env_remove("RUST_LOG")
+        .output()
+        .expect("run --force on broken workspace models manifest");
+    assert!(!forced.status.success());
+    assert_eq!(
+        fs::read_to_string(root_models.path().join("Cargo.toml")).expect("read root manifest"),
+        broken_root
     );
 }

@@ -129,7 +129,7 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> SplitOutput {
         contents: format_file(models_file),
     }];
 
-    let models_crate = ident(&options.models_crate());
+    let models_crate = ident(options.models_crate());
     let top_mod = render_top_mod(api, &TypesSource::Crate(models_crate));
     let mut client = vec![GeneratedFile {
         relative_path: "lib.rs".to_owned(),

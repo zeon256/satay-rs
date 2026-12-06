@@ -207,7 +207,7 @@ fn render_split_without_models_reexports_crate_without_glob() {
         vec![],
         vec![operation_with_body(None)],
     );
-    let options = SplitOptions::new("pets").expect("valid package name");
+    let options = SplitOptions::from_base_name("pets").expect("valid package name");
     let output = render_split(&api, &options);
 
     assert_eq!(output.models.len(), 1);
@@ -269,7 +269,7 @@ fn render_split_propagates_json_value_requirements() {
         vec![],
         vec![operation],
     );
-    let options = SplitOptions::new("events").expect("valid package name");
+    let options = SplitOptions::from_base_name("events").expect("valid package name");
     let op_output = render_split(&op_only, &options);
 
     assert!(!op_output.model_requirements.json_value);
@@ -359,7 +359,7 @@ fn render_split_tracks_lossy_coordinates_as_treat_error_as_none() {
         vec![],
         vec![],
     );
-    let options = SplitOptions::new("places").expect("valid package name");
+    let options = SplitOptions::from_base_name("places").expect("valid package name");
     let output = render_split(&api, &options);
 
     assert!(output.model_requirements.treat_error_as_none);
@@ -403,7 +403,7 @@ fn render_split_propagates_model_url_to_client_and_uses_satay_model() {
         vec![],
         vec![operation_with_body(None)],
     );
-    let options = SplitOptions::new("links").expect("valid package name");
+    let options = SplitOptions::from_base_name("links").expect("valid package name");
     let model_output = render_split(&model_only, &options);
 
     assert!(model_output.model_requirements.url);
@@ -486,7 +486,7 @@ fn render_split_does_not_add_serde_bounds_to_encode_named_parts_fn() {
         vec![],
         vec![operation],
     );
-    let options = SplitOptions::new("codec").expect("valid package name");
+    let options = SplitOptions::from_base_name("codec").expect("valid package name");
     let output = render_split(&api, &options);
 
     let parts = output

@@ -1,6 +1,8 @@
 //! Surgical reconciliation of Satay-managed sections in existing `--split`
 //! `Cargo.toml` manifests.
 
+use std::path::{Component, Path};
+
 use satay_codegen::{ClientRequirements, ModelRequirements, SplitOptions};
 use semver::{Op, Version, VersionReq};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value, value};
@@ -44,6 +46,39 @@ pub(crate) fn lockstep_version(version: &str) -> Option<&str> {
     }
 }
 
+/// Reports whether `existing` defines a `[workspace]` table (including dotted
+/// subtables such as `[workspace.package]`).
+///
+/// Falls back to a conservative line scan when `existing` cannot be parsed as
+/// valid TOML so `--force` never destroys a workspace root manifest due to a
+/// syntax error or merge conflict marker.
+pub(crate) fn has_workspace_section(existing: &str) -> bool {
+    match existing.parse::<DocumentMut>() {
+        Ok(doc) => doc.get("workspace").is_some_and(Item::is_table_like),
+        Err(_) => has_workspace_header_fallback(existing),
+    }
+}
+
+fn has_workspace_header_fallback(existing: &str) -> bool {
+    existing.lines().any(|line| {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            return false;
+        }
+        if let Some(rest) = trimmed.strip_prefix("[workspace") {
+            return rest.is_empty()
+                || rest.starts_with(']')
+                || rest.starts_with('.')
+                || rest.starts_with(char::is_whitespace);
+        }
+        if let Some(rest) = trimmed.strip_prefix("workspace") {
+            let rest = rest.trim_start();
+            return rest.starts_with('=') || rest.starts_with('.');
+        }
+        false
+    })
+}
+
 /// Reads `[package].version` from a manifest if it is a concrete string.
 ///
 /// Returns `None` if the manifest cannot be parsed, lacks `[package].version`,
@@ -51,7 +86,7 @@ pub(crate) fn lockstep_version(version: &str) -> Option<&str> {
 pub(crate) fn read_package_version(existing: &str) -> Option<String> {
     let doc: DocumentMut = existing.parse().ok()?;
     doc.get("package")?
-        .as_table()?
+        .as_table_like()?
         .get("version")?
         .as_str()
         .map(str::to_owned)
@@ -67,7 +102,7 @@ pub(crate) fn reconcile_models(
     let mut doc: DocumentMut = existing.parse()?;
     let mut report = ReconcileReport::default();
 
-    reconcile_package(&mut doc, &options.models_package(), &mut report);
+    reconcile_package(&mut doc, options.models_package(), &mut report);
 
     let mut serde_required = vec!["dep:serde"];
     let mut serde_removable = vec![];
@@ -122,6 +157,7 @@ pub(crate) fn reconcile_client(
     requirements: ClientRequirements,
     runtime_path: Option<&str>,
     models_version: Option<&str>,
+    models_path: &str,
 ) -> Result<ReconcileReport, toml_edit::TomlError> {
     let mut doc: DocumentMut = existing.parse()?;
     let mut report = ReconcileReport::default();
@@ -129,7 +165,7 @@ pub(crate) fn reconcile_client(
     let models_pkg = options.models_package();
     let models_serde = format!("{models_pkg}/serde");
 
-    reconcile_package(&mut doc, &options.client_package(), &mut report);
+    reconcile_package(&mut doc, options.client_package(), &mut report);
 
     if let Some(features) = ensure_table(&mut doc, "features", &mut report) {
         ensure_default_feature(features, &["serde", "json"], &mut report);
@@ -151,7 +187,7 @@ pub(crate) fn reconcile_client(
 
     if let Some(deps) = ensure_table(&mut doc, "dependencies", &mut report) {
         reconcile_client_http(deps, &mut report);
-        reconcile_client_models_dep(deps, &models_pkg, models_version, &mut report);
+        reconcile_client_models_dep(deps, models_pkg, models_version, models_path, &mut report);
         let rt_features = runtime_features(requirements.json_value, false, requirements.url);
         reconcile_runtime_dep(
             deps,
@@ -538,9 +574,9 @@ fn reconcile_client_models_dep(
     deps: &mut Table,
     models_pkg: &str,
     models_version: Option<&str>,
+    default_path: &str,
     report: &mut ReconcileReport,
 ) {
-    let default_path = format!("../{models_pkg}");
     let lockstep = models_version.and_then(lockstep_version);
     if deps.get(models_pkg).is_none() {
         let mut models_dep = InlineTable::new();
@@ -560,8 +596,14 @@ fn reconcile_client_models_dep(
         return;
     };
     if !dep.is_workspace_inherited() {
-        if !dep.contains_key("path") && !dep.contains_key("git") {
-            dep.insert_value("path", Value::from(default_path.as_str()));
+        if let Some(existing_path) = dep.get_str("path") {
+            if normalize_cargo_path(existing_path) != normalize_cargo_path(default_path) {
+                report.warnings.push(format!(
+                    "`dependencies.{models_pkg}.path` is `{existing_path}`, expected `{default_path}`; leaving untouched"
+                ));
+            }
+        } else if !dep.contains_key("git") {
+            dep.insert_value("path", Value::from(default_path));
             report.changes.push(format!(
                 "set `dependencies.{models_pkg}.path` to `{default_path}`"
             ));
@@ -1025,6 +1067,37 @@ fn comparator_min_version(comp: &semver::Comparator) -> Version {
     let mut version = Version::new(comp.major, comp.minor.unwrap_or(0), comp.patch.unwrap_or(0));
     version.pre = comp.pre.clone();
     version
+}
+
+fn normalize_cargo_path(raw: &str) -> String {
+    let normalized_sep = raw.replace('\\', "/");
+    let mut parts = vec![];
+    let mut rooted = false;
+    for component in Path::new(&normalized_sep).components() {
+        match component {
+            Component::Prefix(prefix) => {
+                parts.push(prefix.as_os_str().to_string_lossy().into_owned());
+            }
+            Component::RootDir => rooted = true,
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(parts.last().map(String::as_str), Some(last) if last != "..") {
+                    parts.pop();
+                } else if !rooted {
+                    parts.push("..".to_owned());
+                }
+            }
+            Component::Normal(part) => parts.push(part.to_string_lossy().into_owned()),
+        }
+    }
+    let joined = parts.join("/");
+    if rooted {
+        format!("/{joined}")
+    } else if joined.is_empty() {
+        ".".to_owned()
+    } else {
+        joined
+    }
 }
 
 fn parse_rust_version(raw: &str) -> Option<Version> {

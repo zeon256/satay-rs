@@ -21,8 +21,8 @@ mod parse;
 
 pub use error::{Error, ParseError, ValidationError};
 pub use satay_codegen_rust::{
-    ClientRequirements, GENERATED_HEADER, GenerateOptions, GeneratedFile, InvalidCrateName,
-    ModelRequirements, RootModule, SplitOptions, SplitOutput,
+    ClientRequirements, GENERATED_HEADER, GenerateOptions, GeneratedFile, ModelRequirements,
+    PackageRole, RootModule, SplitOptions, SplitOptionsError, SplitOutput,
 };
 use tracing::info;
 

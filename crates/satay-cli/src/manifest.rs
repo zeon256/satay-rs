@@ -6,7 +6,8 @@ use satay_codegen::{ClientRequirements, ModelRequirements, SplitOptions};
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value, value};
 
 pub(crate) use reconcile::{
-    ReconcileReport, read_package_version, reconcile_client, reconcile_models,
+    ReconcileReport, has_workspace_section, read_package_version, reconcile_client,
+    reconcile_models,
 };
 #[cfg(test)]
 pub(crate) use reconcile::{VersionAction, compare_version_req};
@@ -30,7 +31,7 @@ pub(crate) const HTTP_VERSION: &str = "1";
 const HEADER: &str =
     "# Scaffolded by satay. Pass `--sync-manifests` to reconcile or `--force` to overwrite.\n\n";
 
-/// Renders the `<name>-models` manifest.
+/// Renders the models package manifest.
 ///
 /// `model_path` replaces the crates.io `satay-model` dependency with a
 /// path dependency, written verbatim.
@@ -39,7 +40,7 @@ pub(crate) fn models(
     requirements: ModelRequirements,
     model_path: Option<&str>,
 ) -> String {
-    let mut doc = base_manifest(&options.models_package());
+    let mut doc = base_manifest(options.models_package());
 
     let mut serde_features = vec!["dep:serde"];
     if requirements.treat_error_as_none && !requirements.json_value {
@@ -85,7 +86,7 @@ pub(crate) fn models(
     doc.to_string()
 }
 
-/// Renders the `<name>-client` manifest, which depends on the sibling
+/// Renders the client package manifest, which depends on the sibling
 /// models package in lockstep.
 #[cfg(test)]
 pub(crate) fn client(
@@ -93,10 +94,17 @@ pub(crate) fn client(
     requirements: ClientRequirements,
     runtime_path: Option<&str>,
 ) -> String {
-    client_with_models_version(options, requirements, runtime_path, Some(PACKAGE_VERSION))
+    let default_models_path = format!("../{}", options.models_package());
+    client_with_models_version(
+        options,
+        requirements,
+        runtime_path,
+        Some(PACKAGE_VERSION),
+        &default_models_path,
+    )
 }
 
-/// Renders the `<name>-client` manifest pinned to `models_version`, or as a
+/// Renders the client package manifest pinned to `models_version`, or as a
 /// path-only dependency when `models_version` is `None` (for example when the
 /// models package inherits `version.workspace = true`).
 pub(crate) fn client_with_models_version(
@@ -104,10 +112,11 @@ pub(crate) fn client_with_models_version(
     requirements: ClientRequirements,
     runtime_path: Option<&str>,
     models_version: Option<&str>,
+    models_path: &str,
 ) -> String {
     let models_pkg = options.models_package();
     let models_serde = format!("{models_pkg}/serde");
-    let mut doc = base_manifest(&options.client_package());
+    let mut doc = base_manifest(options.client_package());
 
     let mut features = Table::new();
     features["default"] = string_array(&["serde", "json"]);
@@ -118,12 +127,12 @@ pub(crate) fn client_with_models_version(
     let mut dependencies = Table::new();
     dependencies["http"] = value(HTTP_VERSION);
     let mut models_dep = InlineTable::new();
-    models_dep.insert("path", Value::from(format!("../{models_pkg}")));
+    models_dep.insert("path", Value::from(models_path));
     if let Some(version) = models_version.and_then(reconcile::lockstep_version) {
         models_dep.insert("version", Value::from(format!("={version}")));
     }
     models_dep.insert("default-features", Value::from(false));
-    dependencies[&models_pkg] = inline_table_item(models_dep);
+    dependencies[models_pkg] = inline_table_item(models_dep);
     dependencies["satay-runtime"] = runtime_dependency(
         runtime_path,
         requirements.json_value,
