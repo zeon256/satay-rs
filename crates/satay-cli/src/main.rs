@@ -4,17 +4,19 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{self, Command as ProcessCommand, ExitStatus};
 
 use argh::FromArgs;
-use satay_codegen::{GENERATED_HEADER, GeneratedFile, InvalidCrateName, RootModule, SplitOptions};
+use satay_codegen::{GENERATED_HEADER, GeneratedFile, RootModule, SplitOptions, SplitOptionsError};
 use tracing::{error, info, instrument, warn};
 use tracing_subscriber::EnvFilter;
 
 mod manifest;
 #[cfg(test)]
 mod manifest_tests;
+#[cfg(test)]
+mod tests;
 
 /// Satay command line interface.
 #[derive(Debug, FromArgs)]
@@ -39,10 +41,11 @@ struct GenerateCommand {
     #[argh(option, short = 'i')]
     input: PathBuf,
 
-    /// output directory for generated Rust modules, or for the generated
-    /// packages with `--split`.
+    /// output directory for generated Rust modules, or parent directory for
+    /// generated packages with `--split` (optional when both `--models-output`
+    /// and `--client-output` are set).
     #[argh(option, short = 'o')]
-    output: PathBuf,
+    output: Option<PathBuf>,
 
     /// run rustfmt on generated files (honors the `RUSTFMT` environment
     /// variable).
@@ -53,14 +56,34 @@ struct GenerateCommand {
     #[argh(switch)]
     lib: bool,
 
-    /// generate `<name>-models` and `<name>-client` packages instead of a
-    /// single module tree.
+    /// generate separate models and client packages instead of a single module
+    /// tree.
     #[argh(switch)]
     split: bool,
 
-    /// base package name for `--split`.
+    /// base package name for `--split` (derives `<name>-models` and
+    /// `<name>-client`; optional when both `--models-name` and `--client-name`
+    /// are set).
     #[argh(option)]
     name: Option<String>,
+
+    /// models Cargo package name for `--split` (overrides `<name>-models`).
+    #[argh(option)]
+    models_name: Option<String>,
+
+    /// client Cargo package name for `--split` (overrides `<name>-client`).
+    #[argh(option)]
+    client_name: Option<String>,
+
+    /// output directory for the `--split` models package (overrides
+    /// `<output>/<models-package>`).
+    #[argh(option)]
+    models_output: Option<PathBuf>,
+
+    /// output directory for the `--split` client package (overrides
+    /// `<output>/<client-package>`).
+    #[argh(option)]
+    client_output: Option<PathBuf>,
 
     /// path written verbatim as the `satay-model` dependency of `--split`
     /// models manifests instead of the crates.io version.
@@ -77,7 +100,8 @@ struct GenerateCommand {
     #[argh(switch)]
     sync_manifests: bool,
 
-    /// overwrite existing `Cargo.toml` files of `--split` packages.
+    /// overwrite existing `Cargo.toml` files of `--split` packages (refuses
+    /// manifests that define `[workspace]`).
     #[argh(switch)]
     force: bool,
 
@@ -92,7 +116,22 @@ enum Error {
     Usage(&'static str),
 
     #[error(transparent)]
-    InvalidName(#[from] InvalidCrateName),
+    InvalidSplitOptions(#[from] SplitOptionsError),
+
+    #[error("failed to determine current working directory: {source}")]
+    CurrentDir {
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("output path `{}` is not valid UTF-8", path.display())]
+    NonUtf8Path { path: PathBuf },
+
+    #[error(
+        "refusing to overwrite `{}` with `--force` because it defines `[workspace]`; use `--sync-manifests` to reconcile satay-managed sections instead",
+        path.display()
+    )]
+    ForceWorkspaceManifest { path: PathBuf },
 
     #[error("failed to read `{}`: {source}", path.display())]
     ReadInput {
@@ -179,17 +218,27 @@ fn run(args: Args) -> Result<(), Error> {
     }
 }
 
-#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()))]
+#[instrument(skip_all, fields(input = %command.input.display()))]
 fn generate(command: &GenerateCommand) -> Result<(), Error> {
     if command.name.is_some()
+        || command.models_name.is_some()
+        || command.client_name.is_some()
+        || command.models_output.is_some()
+        || command.client_output.is_some()
         || command.model_path.is_some()
         || command.runtime_path.is_some()
         || command.sync_manifests
         || command.force
     {
         return Err(Error::Usage(
-            "`--name`, `--model-path`, `--runtime-path`, `--sync-manifests` and `--force` require `--split`",
+            "`--name`, `--models-name`, `--client-name`, `--models-output`, `--client-output`, `--model-path`, `--runtime-path`, `--sync-manifests` and `--force` require `--split`",
         ));
+    }
+    let Some(output) = &command.output else {
+        return Err(Error::Usage("`--output` is required"));
+    };
+    if output.as_os_str().is_empty() {
+        return Err(Error::Usage("`--output` cannot be empty"));
     }
     let spec = read_spec(&command.input)?;
     info!("generating client code");
@@ -201,9 +250,9 @@ fn generate(command: &GenerateCommand) -> Result<(), Error> {
         },
     };
     let files = satay_codegen::generate_with(&spec, options)?;
-    let written = write_sources(&command.output, &files)?;
+    let written = write_sources(output, &files)?;
     if command.prune {
-        prune(&command.output, &written)?;
+        prune(output, &written)?;
     }
     if command.rustfmt {
         run_rustfmt(&written)?;
@@ -219,7 +268,190 @@ enum ManifestMode {
     Force,
 }
 
-#[instrument(skip_all, fields(input = %command.input.display(), output = %command.output.display()))]
+struct SplitDirs {
+    models: PathBuf,
+    client: PathBuf,
+    models_rel_from_client: String,
+}
+
+fn resolve_split_options(command: &GenerateCommand) -> Result<SplitOptions, Error> {
+    match (
+        command.name.as_deref(),
+        command.models_name.as_deref(),
+        command.client_name.as_deref(),
+    ) {
+        (Some(_), Some(models), Some(client)) => {
+            let options = SplitOptions::new(models, client)?;
+            warn!(
+                "`--name` is ignored because both `--models-name` and `--client-name` were specified"
+            );
+            Ok(options)
+        }
+        (None, Some(models), Some(client)) => Ok(SplitOptions::new(models, client)?),
+        (Some(base), None, None) => Ok(SplitOptions::from_base_name(base)?),
+        (Some(base), models, client) => {
+            let defaults = SplitOptions::from_base_name(base)?;
+            let models_pkg = models.unwrap_or_else(|| defaults.models_package());
+            let client_pkg = client.unwrap_or_else(|| defaults.client_package());
+            Ok(SplitOptions::new(models_pkg, client_pkg)?)
+        }
+        (None, _, _) => Err(Error::Usage(
+            "`--split` requires `--name`, or both `--models-name` and `--client-name`",
+        )),
+    }
+}
+
+fn resolve_split_dirs(
+    command: &GenerateCommand,
+    options: &SplitOptions,
+) -> Result<SplitDirs, Error> {
+    if command
+        .models_output
+        .as_deref()
+        .is_some_and(|path| path.as_os_str().is_empty())
+    {
+        return Err(Error::Usage("`--models-output` cannot be empty"));
+    }
+    if command
+        .client_output
+        .as_deref()
+        .is_some_and(|path| path.as_os_str().is_empty())
+    {
+        return Err(Error::Usage("`--client-output` cannot be empty"));
+    }
+    let (models, client, redundant_output) = match (
+        command.output.as_deref(),
+        command.models_output.as_deref(),
+        command.client_output.as_deref(),
+    ) {
+        (Some(_), Some(models), Some(client)) => (models.to_path_buf(), client.to_path_buf(), true),
+        (None, Some(models), Some(client)) => (models.to_path_buf(), client.to_path_buf(), false),
+        (Some(output), models, client) => {
+            if output.as_os_str().is_empty() {
+                return Err(Error::Usage("`--output` cannot be empty"));
+            }
+            (
+                models.map_or_else(|| output.join(options.models_package()), Path::to_path_buf),
+                client.map_or_else(|| output.join(options.client_package()), Path::to_path_buf),
+                false,
+            )
+        }
+        (None, _, _) => {
+            return Err(Error::Usage(
+                "`--split` requires `--output`, or both `--models-output` and `--client-output`",
+            ));
+        }
+    };
+
+    let cwd = if models.is_absolute() && client.is_absolute() {
+        None
+    } else {
+        Some(env::current_dir().map_err(|source| Error::CurrentDir { source })?)
+    };
+    let norm_models = resolve_lexical(&models, cwd.as_deref());
+    let norm_client = resolve_lexical(&client, cwd.as_deref());
+
+    if norm_models == norm_client {
+        return Err(Error::Usage(
+            "models and client output directories must be distinct",
+        ));
+    }
+    if norm_models.starts_with(norm_client.join("src")) {
+        return Err(Error::Usage(
+            "models output directory cannot be inside the client crate's `src` directory",
+        ));
+    }
+    if norm_client.starts_with(norm_models.join("src")) {
+        return Err(Error::Usage(
+            "client output directory cannot be inside the models crate's `src` directory",
+        ));
+    }
+
+    let models_rel_from_client = relative_cargo_path(&norm_client, &norm_models)?;
+    if redundant_output {
+        warn!(
+            "`--output` is ignored because both `--models-output` and `--client-output` were specified"
+        );
+    }
+    Ok(SplitDirs {
+        models,
+        client,
+        models_rel_from_client,
+    })
+}
+
+fn resolve_lexical(path: &Path, cwd: Option<&Path>) -> PathBuf {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        cwd.expect("cwd resolved for relative paths").join(path)
+    };
+    normalize_lexical(&joined)
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+            Component::RootDir => out.push(component.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                } else if !out.has_root() {
+                    out.push(component.as_os_str());
+                }
+            }
+            Component::Normal(part) => out.push(part),
+        }
+    }
+    out
+}
+
+fn relative_cargo_path(from: &Path, to: &Path) -> Result<String, Error> {
+    let from_parts = from.components().collect::<Vec<_>>();
+    let to_parts = to.components().collect::<Vec<_>>();
+
+    let common = from_parts
+        .iter()
+        .zip(&to_parts)
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    if common == 0 && (from.has_root() || to.has_root()) {
+        let rendered = to
+            .to_str()
+            .ok_or_else(|| Error::NonUtf8Path {
+                path: to.to_path_buf(),
+            })?
+            .replace('\\', "/");
+        return Ok(rendered);
+    }
+
+    let mut segments = vec![];
+    for part in &from_parts[common..] {
+        if matches!(part, Component::Normal(_)) {
+            segments.push("..".to_owned());
+        }
+    }
+    for part in &to_parts[common..] {
+        if let Component::Normal(segment) = part {
+            let segment = segment.to_str().ok_or_else(|| Error::NonUtf8Path {
+                path: to.to_path_buf(),
+            })?;
+            segments.push(segment.to_owned());
+        }
+    }
+
+    if segments.is_empty() {
+        Ok(".".to_owned())
+    } else {
+        Ok(segments.join("/"))
+    }
+}
+
+#[instrument(skip_all, fields(input = %command.input.display()))]
 fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     if command.lib {
         return Err(Error::Usage(
@@ -231,9 +463,6 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
             "`--sync-manifests` cannot be combined with `--force`",
         ));
     }
-    let Some(name) = &command.name else {
-        return Err(Error::Usage("`--split` requires `--name`"));
-    };
     let manifest_mode = if command.force {
         ManifestMode::Force
     } else if command.sync_manifests {
@@ -241,17 +470,16 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     } else {
         ManifestMode::Keep
     };
-    let options = SplitOptions::new(name.as_str())?;
+    let options = resolve_split_options(command)?;
+    let dirs = resolve_split_dirs(command, &options)?;
     let spec = read_spec(&command.input)?;
     info!("generating models and client crates");
     let output = satay_codegen::generate_split(&spec, &options)?;
 
     let model_path = command.model_path.as_deref();
     let runtime_path = command.runtime_path.as_deref();
-    let models_dir = command.output.join(options.models_package());
-    let client_dir = command.output.join(options.client_package());
     let models_plan = plan_manifest(
-        &models_dir,
+        &dirs.models,
         manifest_mode,
         || manifest::models(&options, output.model_requirements, model_path),
         |existing| {
@@ -260,7 +488,7 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     )?;
     let models_version = manifest::read_package_version(&models_plan.contents);
     let client_plan = plan_manifest(
-        &client_dir,
+        &dirs.client,
         manifest_mode,
         || {
             manifest::client_with_models_version(
@@ -268,6 +496,7 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
                 output.client_requirements,
                 runtime_path,
                 models_version.as_deref(),
+                &dirs.models_rel_from_client,
             )
         },
         |existing| {
@@ -277,13 +506,14 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
                 output.client_requirements,
                 runtime_path,
                 models_version.as_deref(),
+                &dirs.models_rel_from_client,
             )
         },
     )?;
     apply_manifest(&models_plan)?;
     apply_manifest(&client_plan)?;
-    let models_src = models_dir.join("src");
-    let client_src = client_dir.join("src");
+    let models_src = dirs.models.join("src");
+    let client_src = dirs.client.join("src");
     let models_written = write_sources(&models_src, &output.models)?;
     let client_written = write_sources(&client_src, &output.client)?;
     if command.prune {
@@ -318,6 +548,7 @@ enum ManifestAction {
         changes: Vec<String>,
         warnings: Vec<String>,
         invalid_toml: Option<String>,
+        has_workspace: bool,
     },
     Sync {
         write: bool,
@@ -340,7 +571,7 @@ where
     R: FnOnce(&str) -> Result<manifest::ReconcileReport, toml_edit::TomlError>,
 {
     let path = dir.join("Cargo.toml");
-    if mode == ManifestMode::Force || !path.exists() {
+    if !path.exists() {
         return Ok(PlannedManifest {
             dir: dir.to_owned(),
             path,
@@ -355,17 +586,31 @@ where
     })?;
 
     match mode {
+        ManifestMode::Force => {
+            if manifest::has_workspace_section(&existing) {
+                return Err(Error::ForceWorkspaceManifest { path });
+            }
+            Ok(PlannedManifest {
+                dir: dir.to_owned(),
+                path,
+                contents: scaffold(),
+                action: ManifestAction::Scaffold,
+            })
+        }
         ManifestMode::Keep => {
+            let has_workspace = manifest::has_workspace_section(&existing);
             let action = match reconcile(&existing) {
                 Ok(report) => ManifestAction::Keep {
                     changes: report.changes,
                     warnings: report.warnings,
                     invalid_toml: None,
+                    has_workspace,
                 },
                 Err(source) => ManifestAction::Keep {
                     changes: vec![],
                     warnings: vec![],
                     invalid_toml: Some(source.to_string()),
+                    has_workspace,
                 },
             };
             Ok(PlannedManifest {
@@ -394,7 +639,6 @@ where
                 },
             })
         }
-        ManifestMode::Force => unreachable!("handled above"),
     }
 }
 
@@ -412,6 +656,7 @@ fn apply_manifest(plan: &PlannedManifest) -> Result<(), Error> {
             changes,
             warnings,
             invalid_toml,
+            has_workspace,
         } => {
             if let Some(error) = invalid_toml {
                 warn!(
@@ -426,6 +671,12 @@ fn apply_manifest(plan: &PlannedManifest) -> Result<(), Error> {
             }
             if changes.is_empty() {
                 info!(path = %plan.path.display(), "existing manifest is up to date");
+            } else if *has_workspace {
+                warn!(
+                    path = %plan.path.display(),
+                    changes = %changes.join("; "),
+                    "existing manifest is out of date; pass `--sync-manifests` to reconcile"
+                );
             } else {
                 warn!(
                     path = %plan.path.display(),

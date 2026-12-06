@@ -31,6 +31,22 @@ satay generate --input openapi.yaml --output crates --split --name pets --rustfm
 - `pets-models`: every schema type, depending on `satay-model` with a single `serde` feature, plus a `runtime` module re-exporting model value types (`Date`, `OffsetDateTime`, `StringStorage`, `time`, etc.). Crates that only need the models can depend on this package without the client or HTTP/tracing dependencies.
 - `pets-client`: request builders, response decoding, the `Api` entry point, and a `runtime` module re-exporting model, client, and HTTP types (`Date`, `StatusCode`, `Error`, `Action`, `http`, `time`, etc.). It depends on `pets-models` and re-exports it as `types`, so paths such as `pets_client::Pet` and `pets_client::types::Pet` both work.
 
-Neither package declares `[workspace]`; add both to your workspace members. Each `Cargo.toml` is scaffolded once when missing; subsequent runs keep existing manifests and warn if Satay-managed entries are out of date. Pass `--sync-manifests` to surgically reconcile Satay-managed `[package]` (`edition`, `rust-version`), `[features]`, and `[dependencies]` entries without overwriting your package version, metadata, comments, `[dev-dependencies]`, or `[lints]`, or pass `--force` to overwrite manifests from scratch. The client depends on the models crate at an exact version; `--sync-manifests` keeps the client's sibling dependency version in sync with the models package version.
+#### Custom package names and workspace-root layouts
+
+Use `--models-name` / `--client-name` to override the default `<name>-models` / `<name>-client` package names, and `--models-output` / `--client-output` to override the package directories (`--name` may be omitted when both explicit names are given, and `--output` may be omitted when both explicit directories are given).
+
+For example, an existing published crate (`nea-rs`) can keep its package at the workspace root while placing models in `crates/nea-models`:
+
+```bash
+satay generate --input openapi.yaml --output crates --split \
+  --name nea --client-name nea-rs --client-output . \
+  --sync-manifests --prune --rustfmt
+```
+
+Satay computes the relative path from the client directory to the models directory automatically (here `crates/nea-models`).
+
+#### Manifest management
+
+Scaffolded packages do not declare `[workspace]`; add them to your workspace members. Each `Cargo.toml` is scaffolded once when missing; subsequent runs keep existing manifests and warn if Satay-managed entries are out of date. Pass `--sync-manifests` to surgically reconcile Satay-managed `[package]` (`edition`, `rust-version`), `[features]`, and `[dependencies]` entries without overwriting `[workspace]`, your package version, metadata, comments, `[dev-dependencies]`, or `[lints]`. Pass `--force` to overwrite manifests from scratch (`--force` refuses to overwrite manifests that define `[workspace]`). The client depends on the models crate at an exact version; `--sync-manifests` keeps the client's sibling dependency version in sync with the models package version.
 
 If you are looking for `satay-rs`, visit the [main repository](https://github.com/zeon256/satay-rs).

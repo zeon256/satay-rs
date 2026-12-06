@@ -42,7 +42,8 @@ pub use error::Error;
 pub use lower::error::ValidationError;
 pub use render::{GENERATED_HEADER, GeneratedFile};
 pub use split::{
-    ClientRequirements, InvalidCrateName, ModelRequirements, SplitOptions, SplitOutput,
+    ClientRequirements, ModelRequirements, PackageRole, SplitOptions, SplitOptionsError,
+    SplitOutput,
 };
 use tracing::info;
 
@@ -91,7 +92,7 @@ pub fn generate(
 /// Validates, lowers, and renders separate models and client crates from a
 /// semantic IR graph.
 ///
-/// The client refers to models through the `<name>_models` crate and
+/// The client refers to models through [`SplitOptions::models_crate`] and
 /// re-exports it as `types`, so generated client paths match single-crate
 /// output.
 ///

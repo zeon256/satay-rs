@@ -53,7 +53,7 @@ satay generate --input openapi.yaml --output src/generated --rustfmt
 
 By default Satay writes `mod.rs` at the root of the output directory. Use `--lib` to emit `lib.rs` instead when generating a standalone crate root.
 
-Use `--split --name <name>` to generate separate `<name>-models` and `<name>-client` packages, so other crates can depend on the models without the client. See the [`satay-cli` README](crates/satay-cli/README.md) for details.
+Use `--split --name <name>` (or `--models-name` / `--client-name`, plus optional `--models-output` / `--client-output` for workspace-root layouts) to generate separate models and client packages, so other crates can depend on the models without the client. See the [`satay-cli` README](crates/satay-cli/README.md) for details.
 
 Then use the generated action API with whichever transport you want. With the `satay-reqwest` adapter, the call site can stay compact:
 
