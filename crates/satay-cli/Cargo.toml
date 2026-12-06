@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 argh.workspace = true
 satay-codegen.workspace = true
+semver.workspace = true
 thiserror.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true
