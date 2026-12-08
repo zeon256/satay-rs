@@ -1,0 +1,28 @@
+[package]
+name = "satay-codegen-typescript"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Generate TypeScript client code from the Satay semantic IR"
+repository = "https://github.com/zeon256/satay-rs"
+homepage = "https://github.com/zeon256/satay-rs"
+documentation = "https://docs.rs/satay-codegen-typescript"
+rust-version.workspace = true
+
+[dependencies]
+heck = "0.5"
+oxc_allocator.workspace = true
+oxc_codegen.workspace = true
+oxc_parser.workspace = true
+oxc_span.workspace = true
+satay-ir.workspace = true
+serde_json = { workspace = true, features = ["std"] }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+satay-codegen.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

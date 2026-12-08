@@ -18,7 +18,7 @@ fn workspace_root() -> PathBuf {
 
 fn generate(output: &Path, extra_args: &[&str]) -> String {
     let output_status = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--split", "--name", NAME, "--rustfmt"])
+        .args(["generate", "rust", "--split", "--name", NAME, "--rustfmt"])
         .args(["--model-path", MODEL_PATH])
         .args(["--runtime-path", RUNTIME_PATH])
         .arg("-i")
@@ -142,7 +142,7 @@ fn regeneration_keeps_manifests_and_prunes_only_generated_files() {
 fn assert_generate_fails_with(args: &[&str], expected_err: &str) {
     let spec = workspace_root().join("tests/fixtures/split.yaml");
     let output = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .arg("generate")
+        .args(["generate", "rust"])
         .arg("-i")
         .arg(&spec)
         .args(args)
@@ -427,7 +427,7 @@ paths:
 
     let out = temp.path().join("out");
     let output_status = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--split", "--name", "events"])
+        .args(["generate", "rust", "--split", "--name", "events"])
         .arg("-i")
         .arg(&spec_path)
         .arg("-o")
@@ -460,7 +460,7 @@ fn generate_split_spec(name: &str, spec: &str, out: &Path, extra_args: &[&str]) 
     fs::create_dir_all(out).expect("create output dir");
     fs::write(&spec_path, spec).expect("write spec");
     let status = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--split", "--name", name])
+        .args(["generate", "rust", "--split", "--name", name])
         .arg("-i")
         .arg(&spec_path)
         .arg("-o")
@@ -687,7 +687,7 @@ fn single_crate_prune_removes_only_stale_generated_files() {
     fs::write(&handwritten, "pub fn kept() {}\n").expect("write handwritten file");
 
     let output_status = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--prune"])
+        .args(["generate", "rust", "--prune"])
         .arg("-i")
         .arg(&spec)
         .arg("-o")
@@ -1385,7 +1385,7 @@ components:
 
 fn run_split_command(name: &str, spec_path: &Path, out: &Path, extra_args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--split", "--name", name])
+        .args(["generate", "rust", "--split", "--name", name])
         .arg("-i")
         .arg(spec_path)
         .arg("-o")
@@ -1653,6 +1653,7 @@ fn run_nea_root_generate(repo: &Path, spec_path: &Path, extra_args: &[&str]) -> 
     Command::new(env!("CARGO_BIN_EXE_satay"))
         .args([
             "generate",
+            "rust",
             "--split",
             "--name",
             "nea",
@@ -1795,6 +1796,7 @@ fn split_explicit_names_and_dirs_without_base_flags_and_redundant_warnings() {
     let explicit = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args([
             "generate",
+            "rust",
             "--split",
             "--models-name",
             "weather-types",
@@ -1839,6 +1841,7 @@ fn split_explicit_names_and_dirs_without_base_flags_and_redundant_warnings() {
     let redundant = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args([
             "generate",
+            "rust",
             "--split",
             "--name",
             "ignored",
@@ -1885,6 +1888,7 @@ fn split_partial_models_overrides_non_overlapping_src_prefix_and_models_root() {
     let partial = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args([
             "generate",
+            "rust",
             "--split",
             "--name",
             "nea",
@@ -1924,6 +1928,7 @@ fn split_partial_models_overrides_non_overlapping_src_prefix_and_models_root() {
     let run = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args([
             "generate",
+            "rust",
             "--split",
             "--name",
             "nea",
@@ -1957,6 +1962,7 @@ fn split_partial_models_overrides_non_overlapping_src_prefix_and_models_root() {
     let forced = Command::new(env!("CARGO_BIN_EXE_satay"))
         .args([
             "generate",
+            "rust",
             "--split",
             "--name",
             "nea",

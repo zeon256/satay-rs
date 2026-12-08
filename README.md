@@ -48,7 +48,13 @@ satay --help
 Generate Rust code from an OpenAPI document:
 
 ```bash
-satay generate --input openapi.yaml --output src/generated --rustfmt
+satay generate rust --input openapi.yaml --output src/generated --rustfmt
+```
+
+Or generate TypeScript code (Zod v4 schemas + `better-result` sans-IO client + built-in `fetch` adapter):
+
+```bash
+satay generate typescript --input openapi.yaml --output src/generated --oxfmt
 ```
 
 By default Satay writes `mod.rs` at the root of the output directory. Use `--lib` to emit `lib.rs` instead when generating a standalone crate root.
@@ -148,8 +154,11 @@ OpenAPI `pattern` uses ECMA-262 regex syntax, while Satay validates patterns usi
 
 ## Workspace
 
-- [crates/satay-cli](crates/satay-cli): user-facing `satay` executable.
-- [crates/satay-codegen](crates/satay-codegen): OpenAPI parser, normalized IR, and Rust generator.
+- [crates/satay-cli](crates/satay-cli): user-facing `satay` executable (`satay generate rust` / `satay generate typescript`).
+- [crates/satay-ir](crates/satay-ir): target-neutral semantic IR graph.
+- [crates/satay-codegen](crates/satay-codegen): OpenAPI 3.1 parser, normalizer, and Rust codegen facade.
+- [crates/satay-codegen-rust](crates/satay-codegen-rust): Rust code-generation backend consuming `satay-ir`.
+- [crates/satay-codegen-typescript](crates/satay-codegen-typescript): TypeScript code-generation backend (Zod v4 + `better-result` + OXC) consuming `satay-ir`.
 - [crates/satay-oas3](crates/satay-oas3): in-tree `oas3` source fork with its upstream companion crate, integration tests, and fixtures.
 - [crates/satay-model](crates/satay-model): model support types and serde helpers for generated crates (re-exported by `satay-runtime`).
 - [crates/satay-runtime](crates/satay-runtime): small IO-free support crate for generated clients.

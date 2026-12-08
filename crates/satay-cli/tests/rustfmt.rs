@@ -141,7 +141,7 @@ fn rustfmt_env_var_invokes_configured_binary_once_for_single_crate() {
     let stub = write_stub_rustfmt(temp.path(), "custom-rustfmt", 0);
 
     let output = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--rustfmt"])
+        .args(["generate", "rust", "--rustfmt"])
         .arg("-i")
         .arg(&spec)
         .arg("-o")
@@ -170,7 +170,7 @@ fn rustfmt_env_var_batches_all_files_across_split_crates() {
     let stub = write_stub_rustfmt(temp.path(), "custom-rustfmt", 0);
 
     let output = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--split", "--name", "pets", "--rustfmt"])
+        .args(["generate", "rust", "--split", "--name", "pets", "--rustfmt"])
         .arg("-i")
         .arg(&spec)
         .arg("-o")
@@ -220,7 +220,7 @@ fn unset_or_empty_rustfmt_env_var_falls_back_to_path() {
         let log = temp.path().join(format!("log-{label}.txt"));
         let mut command = Command::new(env!("CARGO_BIN_EXE_satay"));
         command
-            .args(["generate", "--rustfmt"])
+            .args(["generate", "rust", "--rustfmt"])
             .arg("-i")
             .arg(&spec)
             .arg("-o")
@@ -257,7 +257,7 @@ fn rustfmt_errors_report_configured_program() {
     // Non-existent RUSTFMT binary fails to spawn and names the configured path.
     let missing = temp.path().join("does-not-exist-rustfmt");
     let output = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--rustfmt"])
+        .args(["generate", "rust", "--rustfmt"])
         .arg("-i")
         .arg(&spec)
         .arg("-o")
@@ -281,7 +281,7 @@ fn rustfmt_errors_report_configured_program() {
     let failing = write_stub_rustfmt(temp.path(), "failing-rustfmt", 1);
     let log = temp.path().join("failing.log");
     let output = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .args(["generate", "--rustfmt"])
+        .args(["generate", "rust", "--rustfmt"])
         .arg("-i")
         .arg(&spec)
         .arg("-o")
@@ -317,7 +317,7 @@ fn generate_without_rustfmt_flag_ignores_rustfmt_env_var() {
     let missing = temp.path().join("does-not-exist-rustfmt");
 
     let output = Command::new(env!("CARGO_BIN_EXE_satay"))
-        .arg("generate")
+        .args(["generate", "rust"])
         .arg("-i")
         .arg(&spec)
         .arg("-o")

@@ -35,7 +35,6 @@ use schema::SchemaPosition;
 ///
 /// Reports parse, resolution, selection, semantic, and graph errors as a
 /// structured [`NormalizeError`].
-#[cfg(test)]
 pub(in crate::parse) fn normalize_spec(
     spec: &str,
     document_id: &str,
