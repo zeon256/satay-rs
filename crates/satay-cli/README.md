@@ -11,7 +11,19 @@ cargo install --path crates/satay-cli
 Generate Rust client code from an OpenAPI document:
 
 ```bash
-satay generate --input openapi.yaml --output src/generated --rustfmt
+satay generate rust --input openapi.yaml --output src/generated --rustfmt
+```
+
+Generate TypeScript client code (Zod v4 models + `better-result` sans-IO client):
+
+```bash
+satay generate typescript --input openapi.yaml --output src/generated --oxfmt
+```
+
+Use `--split` on TypeScript to emit separate `models` and `client` directories (with optional `--models-output`, `--client-output`, and `--models-import`):
+
+```bash
+satay generate typescript --input openapi.yaml --output packages --split --oxfmt
 ```
 
 Use `--rustfmt` to format generated files with `rustfmt`. Set the `RUSTFMT` environment variable to use a custom `rustfmt` executable, matching `cargo fmt` (falls back to `rustfmt` on `PATH` when unset or empty).
@@ -23,7 +35,7 @@ Use `--prune` to delete files from an earlier run that this run no longer genera
 ### Separate models and client crates
 
 ```bash
-satay generate --input openapi.yaml --output crates --split --name pets --rustfmt
+satay generate rust --input openapi.yaml --output crates --split --name pets --rustfmt
 ```
 
 `--split` writes two packages under the output directory:
@@ -38,7 +50,7 @@ Use `--models-name` / `--client-name` to override the default `<name>-models` / 
 For example, an existing published crate (`nea-rs`) can keep its package at the workspace root while placing models in `crates/nea-models`:
 
 ```bash
-satay generate --input openapi.yaml --output crates --split \
+satay generate rust --input openapi.yaml --output crates --split \
   --name nea --client-name nea-rs --client-output . \
   --sync-manifests --prune --rustfmt
 ```

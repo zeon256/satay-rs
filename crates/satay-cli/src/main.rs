@@ -9,6 +9,11 @@ use std::process::{self, Command as ProcessCommand, ExitStatus};
 
 use argh::FromArgs;
 use satay_codegen::{GENERATED_HEADER, GeneratedFile, RootModule, SplitOptions, SplitOptionsError};
+use satay_codegen_typescript::{
+    GENERATED_HEADER as TS_GENERATED_HEADER, GenerateOptions as TsGenerateOptions,
+    GeneratedFile as TsGeneratedFile, SplitOptions as TsSplitOptions,
+    SplitOptionsError as TsSplitOptionsError,
+};
 use tracing::{error, info, instrument, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -32,11 +37,27 @@ enum CliCommand {
     Generate(GenerateCommand),
 }
 
-/// Generate Rust client code from an `OpenAPI` document.
+/// Generate client code from an `OpenAPI` document.
 #[derive(Debug, FromArgs)]
 #[argh(subcommand, name = "generate")]
-#[allow(clippy::struct_excessive_bools)] // independent command-line switches
 struct GenerateCommand {
+    #[argh(subcommand)]
+    target: GenerateTarget,
+}
+
+/// Target language subcommands for `satay generate`.
+#[derive(Debug, FromArgs)]
+#[argh(subcommand)]
+enum GenerateTarget {
+    Rust(GenerateRustCommand),
+    TypeScript(GenerateTypeScriptCommand),
+}
+
+/// Generate Rust client code from an `OpenAPI` document.
+#[derive(Debug, FromArgs)]
+#[argh(subcommand, name = "rust")]
+#[allow(clippy::struct_excessive_bools)] // independent command-line switches
+struct GenerateRustCommand {
     /// openAPI YAML or JSON input path.
     #[argh(option, short = 'i')]
     input: PathBuf,
@@ -110,6 +131,49 @@ struct GenerateCommand {
     prune: bool,
 }
 
+/// Generate TypeScript client code from an `OpenAPI` document.
+#[derive(Debug, FromArgs)]
+#[argh(subcommand, name = "typescript")]
+struct GenerateTypeScriptCommand {
+    /// openAPI YAML or JSON input path.
+    #[argh(option, short = 'i')]
+    input: PathBuf,
+
+    /// output directory for generated TypeScript files, or parent directory for
+    /// `--split` (optional when both `--models-output` and `--client-output`
+    /// are set).
+    #[argh(option, short = 'o')]
+    output: Option<PathBuf>,
+
+    /// generate separate models and client directories instead of a single
+    /// directory tree.
+    #[argh(switch)]
+    split: bool,
+
+    /// output directory for the `--split` models (overrides `<output>/models`).
+    #[argh(option)]
+    models_output: Option<PathBuf>,
+
+    /// output directory for the `--split` client (overrides `<output>/client`).
+    #[argh(option)]
+    client_output: Option<PathBuf>,
+
+    /// module specifier used by the `--split` client to import models
+    /// (defaults to the relative path from `--client-output` to
+    /// `--models-output`).
+    #[argh(option)]
+    models_import: Option<String>,
+
+    /// run oxfmt on generated TypeScript files (honors the `OXFMT` environment
+    /// variable).
+    #[argh(switch)]
+    oxfmt: bool,
+
+    /// delete previously generated files that this run no longer produces.
+    #[argh(switch)]
+    prune: bool,
+}
+
 #[derive(Debug, thiserror::Error)]
 enum Error {
     #[error("{0}")]
@@ -117,6 +181,9 @@ enum Error {
 
     #[error(transparent)]
     InvalidSplitOptions(#[from] SplitOptionsError),
+
+    #[error(transparent)]
+    InvalidTsSplitOptions(#[from] TsSplitOptionsError),
 
     #[error("failed to determine current working directory: {source}")]
     CurrentDir {
@@ -142,6 +209,9 @@ enum Error {
 
     #[error(transparent)]
     Generate(#[from] satay_codegen::Error),
+
+    #[error(transparent)]
+    GenerateTypeScript(#[from] satay_codegen_typescript::Error),
 
     #[error("failed to create directory `{}`: {source}", path.display())]
     CreateDir {
@@ -190,6 +260,19 @@ enum Error {
         program: PathBuf,
         status: ExitStatus,
     },
+
+    #[error("failed to run `{}`: {source}", program.display())]
+    RunOxfmt {
+        program: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("`{}` failed with status {status}", program.display())]
+    OxfmtFailed {
+        program: PathBuf,
+        status: ExitStatus,
+    },
 }
 
 fn main() {
@@ -208,18 +291,27 @@ fn main() {
 
 fn run(args: Args) -> Result<(), Error> {
     match args.command {
-        CliCommand::Generate(command) => {
-            if command.split {
-                generate_split(&command)
-            } else {
-                generate(&command)
+        CliCommand::Generate(command) => match command.target {
+            GenerateTarget::Rust(rust) => {
+                if rust.split {
+                    generate_rust_split(&rust)
+                } else {
+                    generate_rust(&rust)
+                }
             }
-        }
+            GenerateTarget::TypeScript(ts) => {
+                if ts.split {
+                    generate_typescript_split(&ts)
+                } else {
+                    generate_typescript(&ts)
+                }
+            }
+        },
     }
 }
 
 #[instrument(skip_all, fields(input = %command.input.display()))]
-fn generate(command: &GenerateCommand) -> Result<(), Error> {
+fn generate_rust(command: &GenerateRustCommand) -> Result<(), Error> {
     if command.name.is_some()
         || command.models_name.is_some()
         || command.client_name.is_some()
@@ -252,7 +344,7 @@ fn generate(command: &GenerateCommand) -> Result<(), Error> {
     let files = satay_codegen::generate_with(&spec, options)?;
     let written = write_sources(output, &files)?;
     if command.prune {
-        prune(output, &written)?;
+        prune(output, &written, "rs", GENERATED_HEADER)?;
     }
     if command.rustfmt {
         run_rustfmt(&written)?;
@@ -274,7 +366,7 @@ struct SplitDirs {
     models_rel_from_client: String,
 }
 
-fn resolve_split_options(command: &GenerateCommand) -> Result<SplitOptions, Error> {
+fn resolve_split_options(command: &GenerateRustCommand) -> Result<SplitOptions, Error> {
     match (
         command.name.as_deref(),
         command.models_name.as_deref(),
@@ -302,7 +394,7 @@ fn resolve_split_options(command: &GenerateCommand) -> Result<SplitOptions, Erro
 }
 
 fn resolve_split_dirs(
-    command: &GenerateCommand,
+    command: &GenerateRustCommand,
     options: &SplitOptions,
 ) -> Result<SplitDirs, Error> {
     if command
@@ -452,7 +544,7 @@ fn relative_cargo_path(from: &Path, to: &Path) -> Result<String, Error> {
 }
 
 #[instrument(skip_all, fields(input = %command.input.display()))]
-fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
+fn generate_rust_split(command: &GenerateRustCommand) -> Result<(), Error> {
     if command.lib {
         return Err(Error::Usage(
             "`--lib` cannot be combined with `--split`: split packages always use `lib.rs`",
@@ -517,11 +609,136 @@ fn generate_split(command: &GenerateCommand) -> Result<(), Error> {
     let models_written = write_sources(&models_src, &output.models)?;
     let client_written = write_sources(&client_src, &output.client)?;
     if command.prune {
-        prune(&models_src, &models_written)?;
-        prune(&client_src, &client_written)?;
+        prune(&models_src, &models_written, "rs", GENERATED_HEADER)?;
+        prune(&client_src, &client_written, "rs", GENERATED_HEADER)?;
     }
     if command.rustfmt {
         run_rustfmt(models_written.iter().chain(&client_written))?;
+    }
+    info!("done");
+    Ok(())
+}
+
+#[instrument(skip_all, fields(input = %command.input.display()))]
+fn generate_typescript(command: &GenerateTypeScriptCommand) -> Result<(), Error> {
+    if command.models_output.is_some()
+        || command.client_output.is_some()
+        || command.models_import.is_some()
+    {
+        return Err(Error::Usage(
+            "`--models-output`, `--client-output` and `--models-import` require `--split`",
+        ));
+    }
+    let Some(output) = &command.output else {
+        return Err(Error::Usage("`--output` is required"));
+    };
+    if output.as_os_str().is_empty() {
+        return Err(Error::Usage("`--output` cannot be empty"));
+    }
+    let spec = read_spec(&command.input)?;
+    info!("generating TypeScript client code");
+    let api = satay_codegen::normalize(&spec)?;
+    let files = satay_codegen_typescript::generate(&api, TsGenerateOptions::default())?;
+    let written = write_ts_sources(output, &files)?;
+    if command.prune {
+        prune(output, &written, "ts", TS_GENERATED_HEADER)?;
+    }
+    if command.oxfmt {
+        run_oxfmt(&written)?;
+    }
+    info!("done");
+    Ok(())
+}
+
+#[instrument(skip_all, fields(input = %command.input.display()))]
+fn generate_typescript_split(command: &GenerateTypeScriptCommand) -> Result<(), Error> {
+    if command
+        .models_output
+        .as_deref()
+        .is_some_and(|path| path.as_os_str().is_empty())
+    {
+        return Err(Error::Usage("`--models-output` cannot be empty"));
+    }
+    if command
+        .client_output
+        .as_deref()
+        .is_some_and(|path| path.as_os_str().is_empty())
+    {
+        return Err(Error::Usage("`--client-output` cannot be empty"));
+    }
+
+    let (models_dir, client_dir, redundant_output) = match (
+        command.output.as_deref(),
+        command.models_output.as_deref(),
+        command.client_output.as_deref(),
+    ) {
+        (Some(_), Some(models), Some(client)) => (models.to_path_buf(), client.to_path_buf(), true),
+        (None, Some(models), Some(client)) => (models.to_path_buf(), client.to_path_buf(), false),
+        (Some(output), models, client) => {
+            if output.as_os_str().is_empty() {
+                return Err(Error::Usage("`--output` cannot be empty"));
+            }
+            (
+                models.map_or_else(|| output.join("models"), Path::to_path_buf),
+                client.map_or_else(|| output.join("client"), Path::to_path_buf),
+                false,
+            )
+        }
+        (None, _, _) => {
+            return Err(Error::Usage(
+                "`--split` requires `--output`, or both `--models-output` and `--client-output`",
+            ));
+        }
+    };
+
+    let cwd = if models_dir.is_absolute() && client_dir.is_absolute() {
+        None
+    } else {
+        Some(env::current_dir().map_err(|source| Error::CurrentDir { source })?)
+    };
+    let norm_models = resolve_lexical(&models_dir, cwd.as_deref());
+    let norm_client = resolve_lexical(&client_dir, cwd.as_deref());
+    if norm_models == norm_client {
+        return Err(Error::Usage(
+            "models and client output directories must be distinct",
+        ));
+    }
+    if norm_models.starts_with(&norm_client) || norm_client.starts_with(&norm_models) {
+        return Err(Error::Usage(
+            "models and client output directories cannot overlap",
+        ));
+    }
+    if redundant_output {
+        warn!(
+            "`--output` is ignored because both `--models-output` and `--client-output` were specified"
+        );
+    }
+
+    let models_import = if let Some(specifier) = &command.models_import {
+        specifier.clone()
+    } else {
+        let rel = relative_cargo_path(&norm_client, &norm_models)?;
+        if !rel.starts_with('.') && !Path::new(&rel).is_absolute() {
+            format!("./{rel}")
+        } else {
+            rel
+        }
+    };
+    let split_options = TsSplitOptions::new(models_import)?;
+
+    let spec = read_spec(&command.input)?;
+    info!("generating split TypeScript models and client");
+    let api = satay_codegen::normalize(&spec)?;
+    let output = satay_codegen_typescript::generate_split(&api, &split_options)?;
+
+    let models_written = write_ts_sources(&models_dir, &output.models)?;
+    let client_written = write_ts_sources(&client_dir, &output.client)?;
+    if command.prune {
+        prune(&models_dir, &models_written, "ts", TS_GENERATED_HEADER)?;
+        prune(&client_dir, &client_written, "ts", TS_GENERATED_HEADER)?;
+    }
+    if command.oxfmt {
+        run_oxfmt(models_written.iter().chain(&client_written))?;
     }
     info!("done");
     Ok(())
@@ -734,6 +951,25 @@ fn write_sources(root: &Path, files: &[GeneratedFile]) -> Result<BTreeSet<PathBu
     Ok(written)
 }
 
+/// Writes generated TypeScript files under `root` and returns the set of written paths.
+fn write_ts_sources(root: &Path, files: &[TsGeneratedFile]) -> Result<BTreeSet<PathBuf>, Error> {
+    let mut written = BTreeSet::new();
+    for file in files {
+        let path = root.join(&file.path);
+        if let Some(parent) = path.parent() {
+            create_dir_all(parent)?;
+        }
+        info!(path = %path.display(), "writing output file");
+        fs::write(&path, &file.content).map_err(|source| Error::WriteOutput {
+            path: path.clone(),
+            source,
+        })?;
+        written.insert(path);
+    }
+
+    Ok(written)
+}
+
 fn create_dir_all(path: &Path) -> Result<(), Error> {
     fs::create_dir_all(path).map_err(|source| Error::CreateDir {
         path: path.to_owned(),
@@ -741,13 +977,18 @@ fn create_dir_all(path: &Path) -> Result<(), Error> {
     })
 }
 
-/// Deletes `.rs` files under `root` that start with the generated header but
+/// Deletes files with `extension` under `root` that start with `header` but
 /// were not written by this run, then removes directories left empty.
 /// Files without the header are never touched.
 #[instrument(skip(written), fields(root = %root.display()))]
-fn prune(root: &Path, written: &BTreeSet<PathBuf>) -> Result<(), Error> {
+fn prune(
+    root: &Path,
+    written: &BTreeSet<PathBuf>,
+    extension: &str,
+    header: &str,
+) -> Result<(), Error> {
     let mut stale = vec![];
-    collect_stale(root, written, &mut stale)?;
+    collect_stale(root, written, extension, header, &mut stale)?;
     for path in stale {
         info!(path = %path.display(), "removing stale generated file");
         fs::remove_file(&path).map_err(|source| prune_error(&path, source))?;
@@ -771,6 +1012,8 @@ fn prune(root: &Path, written: &BTreeSet<PathBuf>) -> Result<(), Error> {
 fn collect_stale(
     dir: &Path,
     written: &BTreeSet<PathBuf>,
+    extension: &str,
+    header: &str,
     stale: &mut Vec<PathBuf>,
 ) -> Result<(), Error> {
     let entries = match fs::read_dir(dir) {
@@ -785,11 +1028,11 @@ fn collect_stale(
             .file_type()
             .map_err(|source| prune_error(&path, source))?;
         if file_type.is_dir() {
-            collect_stale(&path, written, stale)?;
+            collect_stale(&path, written, extension, header, stale)?;
         } else if file_type.is_file()
-            && path.extension().is_some_and(|extension| extension == "rs")
+            && path.extension().is_some_and(|ext| ext == extension)
             && !written.contains(&path)
-            && is_generated(&path)?
+            && is_generated(&path, header)?
         {
             stale.push(path);
         }
@@ -797,13 +1040,13 @@ fn collect_stale(
     Ok(())
 }
 
-fn is_generated(path: &Path) -> Result<bool, Error> {
+fn is_generated(path: &Path, header: &str) -> Result<bool, Error> {
     let file = fs::File::open(path).map_err(|source| prune_error(path, source))?;
     let mut first_line = String::new();
     BufReader::new(file)
         .read_line(&mut first_line)
         .map_err(|source| prune_error(path, source))?;
-    Ok(first_line.trim_end() == GENERATED_HEADER)
+    Ok(first_line.trim_end() == header)
 }
 
 fn prune_error(path: &Path, source: io::Error) -> Error {
@@ -848,5 +1091,43 @@ where
         Ok(())
     } else {
         Err(Error::RustfmtFailed { program, status })
+    }
+}
+
+fn oxfmt_program() -> PathBuf {
+    env::var_os("OXFMT")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| PathBuf::from("oxfmt"), PathBuf::from)
+}
+
+#[instrument(skip_all)]
+fn run_oxfmt<I, P>(paths: I) -> Result<(), Error>
+where
+    I: IntoIterator<Item = P>,
+    P: AsRef<Path>,
+{
+    let mut paths = paths.into_iter().peekable();
+    if paths.peek().is_none() {
+        return Ok(());
+    }
+
+    let cwd = env::current_dir().map_err(|source| Error::CurrentDir { source })?;
+    let program = oxfmt_program();
+    let mut oxfmt = ProcessCommand::new(&program);
+    let mut files = 0usize;
+    for path in paths {
+        oxfmt.arg(resolve_lexical(path.as_ref(), Some(&cwd)));
+        files += 1;
+    }
+    info!(program = %program.display(), files, "running oxfmt");
+    let status = oxfmt.status().map_err(|source| Error::RunOxfmt {
+        program: program.clone(),
+        source,
+    })?;
+
+    if status.success() {
+        Ok(())
+    } else {
+        Err(Error::OxfmtFailed { program, status })
     }
 }

@@ -22,15 +22,24 @@ pub(crate) struct Document {
     spec: OasSpec,
 }
 
-/// Normalizes an OpenAPI document into the owned semantic IR graph.
+/// Normalizes an OpenAPI document into the owned semantic IR graph for Rust.
 pub(crate) fn normalize_api(spec: &str) -> Result<satay_ir::Api, Error> {
-    normalize::normalize_for_rust(spec, "input.yaml").map_err(|error| match error {
+    normalize::normalize_for_rust(spec, "input.yaml").map_err(map_normalize_error)
+}
+
+/// Normalizes an OpenAPI document into the owned target-neutral semantic IR graph.
+pub(crate) fn normalize_strict(spec: &str) -> Result<satay_ir::Api, Error> {
+    normalize::normalize_spec(spec, "input.yaml").map_err(map_normalize_error)
+}
+
+fn map_normalize_error(error: NormalizeError) -> Error {
+    match error {
         NormalizeError::Parse(error) => Error::Parse(error),
         NormalizeError::Validation { source, .. } => Error::Validation(*source),
         error => Error::Internal {
             message: error.to_string(),
         },
-    })
+    }
 }
 
 /// Normalizes, lowers through the Rust backend, and translates backend

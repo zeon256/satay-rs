@@ -26,6 +26,17 @@ pub use satay_codegen_rust::{
 };
 use tracing::info;
 
+/// Normalizes an OpenAPI specification into the target-neutral [`satay_ir::Api`] graph.
+///
+/// # Errors
+///
+/// Returns an error if the specification cannot be parsed or fails OpenAPI validation.
+#[tracing::instrument(err)]
+pub fn normalize(spec: &str) -> Result<satay_ir::Api, Error> {
+    info!("normalizing OpenAPI document");
+    parse::normalize_strict(spec)
+}
+
 /// Generates Rust files from an OpenAPI specification.
 ///
 /// # Errors
