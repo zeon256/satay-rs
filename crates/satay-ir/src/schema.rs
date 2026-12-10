@@ -10,7 +10,11 @@ use crate::interpretation::{
 ///
 /// Identity is based on allocation, not the definition's source name or shape.
 /// IDs must be used only with the builder or API mapping that issued them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// Ordering follows allocation (reservation) order, matching
+/// [`Api::definitions`](crate::Api::definitions). Like identity, it is only
+/// meaningful between IDs issued by the same graph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DefinitionId(Idx<Definition>);
 
 impl DefinitionId {

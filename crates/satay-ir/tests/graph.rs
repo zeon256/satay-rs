@@ -1,6 +1,6 @@
 //! Identity, cycle, and error-order checks over the structural graph.
 //!
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use satay_ir::{
     AdditionalProperties, Api, ApiBuilder, ArrayConstraints, ArraySchema, BuildError,
@@ -194,6 +194,33 @@ fn equal_definitions_remain_distinct_allocations() {
     assert_eq!(
         api.definitions().map(|(id, _)| id).collect::<Vec<_>>(),
         [first, second]
+    );
+}
+
+#[test]
+fn ordered_collections_follow_allocation_order() {
+    let mut builder = ApiBuilder::new();
+    let first = builder.reserve_definition();
+    let second = builder.reserve_definition();
+    let third = builder.add_definition(empty_object("Alpha"));
+
+    builder.define(second, empty_object("Mike")).unwrap();
+    builder.define(first, empty_object("Zulu")).unwrap();
+
+    let api = builder.finish().unwrap();
+    let expected = api.definitions().map(|(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(expected, [first, second, third]);
+
+    let set = BTreeSet::from([third, first, second]);
+    assert_eq!(set.into_iter().collect::<Vec<_>>(), expected);
+
+    let map = [third, second, first]
+        .into_iter()
+        .map(|id| (id, api.definition(id).unwrap().source_name.as_str()))
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        map.into_values().collect::<Vec<_>>(),
+        ["Zulu", "Mike", "Alpha"]
     );
 }
 
