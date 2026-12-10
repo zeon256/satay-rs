@@ -112,13 +112,12 @@ impl<'a> Schemas<'a> {
             TypeExpr::Invalid(diagnostic) => return Err(diagnostic.clone().into()),
             TypeExpr::Ref(id) => {
                 if description.is_none() {
-                    let mut seen = vec![];
+                    let mut seen = BTreeSet::new();
                     let mut id = *id;
                     loop {
-                        if seen.contains(&id) {
+                        if !seen.insert(id) {
                             break;
                         }
-                        seen.push(id);
                         let target = self.definition(id);
                         if target.schema.annotations.description.is_some() {
                             description.clone_from(&target.schema.annotations.description);
@@ -533,9 +532,9 @@ impl<'a> Schemas<'a> {
         context: &str,
     ) -> Result<&'a ir::Definition, Error> {
         let mut definition = self.definition(target);
-        let mut seen = vec![];
+        let mut seen = BTreeSet::new();
         while let TypeExpr::Ref(id) = definition.schema.ty {
-            if seen.contains(&id) {
+            if !seen.insert(id) {
                 return Err(invalid_coordinates(
                     context,
                     format!(
@@ -544,7 +543,6 @@ impl<'a> Schemas<'a> {
                     ),
                 ));
             }
-            seen.push(id);
             definition = self.definition(id);
         }
         let name = &definition.source_name;

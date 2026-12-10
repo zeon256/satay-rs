@@ -268,7 +268,7 @@ fn parameter_type(
             }
         }
     }
-    if uses_composition(schemas, schema, true, &mut vec![]) {
+    if uses_composition(schemas, schema, true, &mut BTreeSet::new()) {
         return Err(ValidationError::UnsupportedComposition {
             context,
             keyword: "allOf",
@@ -293,7 +293,7 @@ fn parameter_type(
         }
         .into());
     }
-    if ty.contains_any_of() || uses_composition(schemas, schema, false, &mut vec![]) {
+    if ty.contains_any_of() || uses_composition(schemas, schema, false, &mut BTreeSet::new()) {
         return Err(ValidationError::AnyOfParameterUnsupported {
             wire_name: wire_name.clone(),
         }
@@ -361,12 +361,11 @@ fn parameter_type(
 }
 
 fn resolve_use<'a>(schemas: &Schemas<'a>, mut value: &'a ir::SchemaUse) -> &'a ir::SchemaUse {
-    let mut seen = vec![];
+    let mut seen = BTreeSet::new();
     while let TypeExpr::Ref(id) = value.ty {
-        if seen.contains(&id) {
+        if !seen.insert(id) {
             break;
         }
-        seen.push(id);
         value = &schemas.definition(id).schema;
     }
     value
@@ -376,14 +375,13 @@ fn uses_composition(
     schemas: &Schemas<'_>,
     value: &ir::SchemaUse,
     all_of: bool,
-    seen: &mut Vec<ir::DefinitionId>,
+    seen: &mut BTreeSet<ir::DefinitionId>,
 ) -> bool {
     match &value.ty {
         TypeExpr::Ref(id) => {
-            if seen.contains(id) {
+            if !seen.insert(*id) {
                 return false;
             }
-            seen.push(*id);
             uses_composition(schemas, &schemas.definition(*id).schema, all_of, seen)
         }
         TypeExpr::Composition(composition) => {

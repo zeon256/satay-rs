@@ -1,6 +1,6 @@
 //! Identity, cycle, and error-order checks over the structural graph.
 //!
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use satay_ir::{
     AdditionalProperties, Api, ApiBuilder, ArrayConstraints, ArraySchema, BuildError,
@@ -82,8 +82,8 @@ fn direct_references(api: &Api, id: DefinitionId) -> Vec<DefinitionId> {
     references
 }
 
-fn reachable_definitions(api: &Api, start: DefinitionId) -> HashSet<DefinitionId> {
-    let mut visited = HashSet::new();
+fn reachable_definitions(api: &Api, start: DefinitionId) -> BTreeSet<DefinitionId> {
+    let mut visited = BTreeSet::new();
     let mut pending = vec![start];
 
     while let Some(id) = pending.pop() {
@@ -211,6 +211,10 @@ fn ordered_collections_follow_allocation_order() {
     let expected = api.definitions().map(|(id, _)| id).collect::<Vec<_>>();
     assert_eq!(expected, [first, second, third]);
 
+    let mut sorted = [third, first, second];
+    sorted.sort();
+    assert_eq!(sorted, expected.as_slice());
+
     let set = BTreeSet::from([third, first, second]);
     assert_eq!(set.into_iter().collect::<Vec<_>>(), expected);
 
@@ -257,11 +261,11 @@ fn self_and_mutual_cycles_retain_edges_and_traverse_once() {
     assert_eq!(direct_references(&api, right), [left]);
     assert_eq!(
         reachable_definitions(&api, recursive),
-        HashSet::from([recursive])
+        BTreeSet::from([recursive])
     );
     assert_eq!(
         reachable_definitions(&api, left),
-        HashSet::from([left, right])
+        BTreeSet::from([left, right])
     );
 }
 
