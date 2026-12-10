@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use satay_ir::{
     AdditionalProperties, CompositionKind, CompositionSchema, DefinitionId, PropertyPolicy,
@@ -91,7 +91,7 @@ fn forward_shared_alias_and_recursive_identities_use_source_names() {
     // A consumer can traverse the returned recursive graph after every source
     // document and conversion temporary has gone out of scope.
     let mut pending = vec![first];
-    let mut visited = HashSet::new();
+    let mut visited = BTreeSet::new();
     let mut names = vec![];
     while let Some(id) = pending.pop() {
         if !visited.insert(id) {

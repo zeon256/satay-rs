@@ -1,6 +1,6 @@
 //! Schema lowering from [`satay_ir`] definitions and uses into TypeScript model IR.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 use satay_ir::{
     AdditionalProperties, CompositionKind, CompositionSchema, DecodePolicy, DefinitionId,
@@ -21,8 +21,8 @@ use crate::model::{
 /// Stateful lowerer for component definitions and inline schema uses.
 pub(crate) struct SchemaLowerer<'a> {
     api: &'a satay_ir::Api,
-    names: HashMap<DefinitionId, String>,
-    recursive_defs: HashSet<DefinitionId>,
+    names: BTreeMap<DefinitionId, String>,
+    recursive_defs: BTreeSet<DefinitionId>,
 }
 
 impl<'a> SchemaLowerer<'a> {
@@ -30,7 +30,7 @@ impl<'a> SchemaLowerer<'a> {
     /// and detects recursive reference cycles.
     pub(crate) fn new(api: &'a satay_ir::Api) -> Self {
         let mut used = BTreeSet::new();
-        let mut names = HashMap::new();
+        let mut names = BTreeMap::new();
         for (id, def) in api.definitions() {
             let candidate = type_ident(&def.source_name);
             let ts_name = unique_ident(candidate, &mut used);
@@ -190,7 +190,7 @@ impl<'a> SchemaLowerer<'a> {
                     let ts_name = self.lookup_name(target, context)?;
                     return Ok(Some(ComponentKind::Alias(TsType::Named(ts_name))));
                 }
-                let mut visiting = HashSet::new();
+                let mut visiting = BTreeSet::new();
                 if let Some(id) = self_id {
                     visiting.insert(id);
                 }
@@ -525,7 +525,7 @@ impl<'a> SchemaLowerer<'a> {
                     let ts_name = self.lookup_name(target, context)?;
                     return Ok(TsType::Named(ts_name));
                 }
-                let mut visiting = HashSet::new();
+                let mut visiting = BTreeSet::new();
                 let obj = self.flatten_all_of(comp, &mut visiting, context)?;
                 Ok(TsType::InlineObject(obj))
             }
@@ -557,7 +557,7 @@ impl<'a> SchemaLowerer<'a> {
     fn flatten_all_of(
         &mut self,
         comp: &CompositionSchema,
-        visiting: &mut HashSet<DefinitionId>,
+        visiting: &mut BTreeSet<DefinitionId>,
         context: &str,
     ) -> Result<ObjectModel, Error> {
         if comp.branches.is_empty() {
@@ -611,7 +611,7 @@ impl<'a> SchemaLowerer<'a> {
                 if comp.branches.is_empty() {
                     return Ok(None);
                 }
-                let mut visiting = HashSet::from([target_id]);
+                let mut visiting = BTreeSet::from([target_id]);
                 let mut collected = vec![];
                 let mut seen = BTreeSet::new();
                 self.collect_all_of_properties(
@@ -630,7 +630,7 @@ impl<'a> SchemaLowerer<'a> {
     fn collect_all_of_properties(
         &self,
         comp: &CompositionSchema,
-        visiting: &mut HashSet<DefinitionId>,
+        visiting: &mut BTreeSet<DefinitionId>,
         out: &mut Vec<Property>,
         seen_wire_names: &mut BTreeSet<String>,
         context: &str,
@@ -1060,17 +1060,17 @@ impl<'a> SchemaLowerer<'a> {
 }
 
 /// Finds all definitions that participate in a reference cycle.
-fn find_recursive_definitions(api: &satay_ir::Api) -> HashSet<DefinitionId> {
-    let mut adj: HashMap<DefinitionId, Vec<DefinitionId>> = HashMap::new();
+fn find_recursive_definitions(api: &satay_ir::Api) -> BTreeSet<DefinitionId> {
+    let mut adj: BTreeMap<DefinitionId, Vec<DefinitionId>> = BTreeMap::new();
     for (id, def) in api.definitions() {
         let mut refs = vec![];
         collect_refs(&def.schema, &mut refs);
         adj.insert(id, refs);
     }
 
-    let mut recursive = HashSet::new();
+    let mut recursive = BTreeSet::new();
     for (start, _) in api.definitions() {
-        let mut visited = HashSet::new();
+        let mut visited = BTreeSet::new();
         let mut stack = adj.get(&start).cloned().unwrap_or_default();
         while let Some(node) = stack.pop() {
             if node == start {
@@ -1183,8 +1183,8 @@ fn push_all_of_object_properties(
 fn collect_discriminator_mappings(
     discriminator: &satay_ir::Discriminator,
     context: &str,
-) -> Result<HashMap<DefinitionId, String>, Error> {
-    let mut explicit_by_target: HashMap<DefinitionId, String> = HashMap::new();
+) -> Result<BTreeMap<DefinitionId, String>, Error> {
+    let mut explicit_by_target: BTreeMap<DefinitionId, String> = BTreeMap::new();
     for mapping in &discriminator.mappings {
         if explicit_by_target
             .insert(mapping.target, mapping.wire_value.clone())

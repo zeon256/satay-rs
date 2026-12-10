@@ -3,7 +3,7 @@
 //! This is a graph-consumer capability demonstration, not a production
 //! storage analysis and not a field on the IR.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use satay_ir::{
     AdditionalProperties, ArraySchema, CompositionKind, CompositionSchema,
@@ -75,11 +75,11 @@ fn local_requirements(schema: &SchemaUse) -> (Requirements, Vec<DefinitionId>) {
 }
 
 /// Fixed-point OR-propagation from local requirements along edges.
-fn solve(api: &satay_ir::Api) -> HashMap<DefinitionId, Requirements> {
+fn solve(api: &satay_ir::Api) -> BTreeMap<DefinitionId, Requirements> {
     let mut state = api
         .definitions()
         .map(|(id, definition)| (id, local_requirements(&definition.schema)))
-        .collect::<HashMap<DefinitionId, (Requirements, Vec<DefinitionId>)>>();
+        .collect::<BTreeMap<DefinitionId, (Requirements, Vec<DefinitionId>)>>();
 
     let mut changed = true;
     let mut rounds = 0;
