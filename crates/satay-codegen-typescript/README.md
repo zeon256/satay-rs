@@ -21,3 +21,9 @@ Every set credential is attached to every request, regardless of each operation'
 Generation fails when no alternative of an operation's effective `security` can be satisfied, instead of emitting a client whose requests go out unauthenticated. An alternative is unsatisfiable when it requires a scheme the client cannot send (`http` schemes other than bearer, `mutualTLS`, or an undeclared name) or requires two schemes that write the same header or cookie. Unreferenced schemes, anonymous (`{}`) alternatives, and operations with `security: []` are accepted.
 
 Generated output is parsed and printed through OXC (`oxc_parser` + `oxc_codegen`).
+
+## Lint and type-check guarantees
+
+The generated code passes [`@cloudflare/oxlint-config`](https://www.npmjs.com/package/@cloudflare/oxlint-config) (tested with 0.3.0), including its type-aware rules, with no rule overrides, and type-checks under `strict` with `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, `noPropertyAccessFromIndexSignature`, and `noUnused*`. Projects can lint the generated directory instead of ignoring it. CI enforces both on every workspace fixture; run the same check locally with `pnpm install && pnpm run check` in `tests/typescript`.
+
+The generated code uses ES2021 APIs (`String.prototype.replaceAll`), so the consuming project's `lib` must include `ES2021` or later, and it requires `zod` 4.1 or later. Free-form dictionaries (`additionalProperties: true` or `additionalProperties: {}`) are typed `Record<string, z.core.util.JSONType>` and validated with `z.json()`, so their values must be JSON-serializable when encoded; a bare `{}` schema stays `unknown`.

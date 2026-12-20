@@ -109,6 +109,7 @@ jq -cn \
         or (
           (startswith(".github/") | not)
           and (startswith("website/") | not)
+          and (startswith("tests/typescript/") | not)
           and (startswith("crates/satay-oas3/") | not)
           and (
             (
@@ -128,6 +129,10 @@ jq -cn \
         startswith("examples/")
         and (endswith(".yaml") or endswith(".yml"))
       )) as $affects_examples
+    | (any(
+        $unowned_files[];
+        startswith("tests/typescript/")
+      )) as $affects_typescript_harness
     | ($packages | map(.name)) as $all_packages
     | (
         if $affects_all then
@@ -170,6 +175,14 @@ jq -cn \
             | ($fork_names | index($name)) == null
           )
         ),
-        has_oas3_parser: (($affected | index("satay-oas3")) != null)
+        has_oas3_parser: (($affected | index("satay-oas3")) != null),
+        has_typescript_output: (
+          $affects_typescript_harness
+          or $affects_examples
+          or any(
+            $affected[];
+            . == "satay-codegen-typescript" or . == "satay-cli"
+          )
+        )
       }
   '

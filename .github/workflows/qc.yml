@@ -25,6 +25,7 @@ jobs:
       has_packages: ${{ steps.affected.outputs.has_packages }}
       has_satay_packages: ${{ steps.affected.outputs.has_satay_packages }}
       has_oas3_parser: ${{ steps.affected.outputs.has_oas3_parser }}
+      has_typescript_output: ${{ steps.affected.outputs.has_typescript_output }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
@@ -52,6 +53,7 @@ jobs:
             echo "has_packages=$(jq -r '.has_packages' <<<"$affected")"
             echo "has_satay_packages=$(jq -r '.has_satay_packages' <<<"$affected")"
             echo "has_oas3_parser=$(jq -r '.has_oas3_parser' <<<"$affected")"
+            echo "has_typescript_output=$(jq -r '.has_typescript_output' <<<"$affected")"
           } >> "$GITHUB_OUTPUT"
 
           {
@@ -299,9 +301,40 @@ jobs:
           cargo check -p satay-split-fixture-client --no-default-features
           cargo check -p satay-split-fixture-client --no-default-features --features serde
 
+  typescript-output:
+    name: TypeScript Output Lint
+    needs: changes
+    if: needs.changes.outputs.has_typescript_output == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tests/typescript
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Setup Rust
+        uses: ./.github/actions/setup-rust
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: tests/typescript/package.json
+      - name: Install Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: tests/typescript/pnpm-lock.yaml
+      - name: Install lint toolchain
+        run: pnpm install --frozen-lockfile
+      - name: Generate fixture clients
+        run: pnpm run generate
+      - name: Type-check generated code
+        run: pnpm run typecheck
+      - name: Lint generated code with @cloudflare/oxlint-config
+        run: pnpm run lint
+
   result:
     name: QC Result
-    needs: [changes, fmt, clippy, check, dylint, storage-no-std, models-no-std, test]
+    needs: [changes, fmt, clippy, check, dylint, storage-no-std, models-no-std, test, typescript-output]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -316,6 +349,7 @@ jobs:
             ${{ needs.storage-no-std.result }}
             ${{ needs.models-no-std.result }}
             ${{ needs.test.result }}
+            ${{ needs.typescript-output.result }}
         run: |
           set -euo pipefail
 

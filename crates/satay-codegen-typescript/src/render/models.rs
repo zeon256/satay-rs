@@ -11,7 +11,15 @@ use crate::model::{
     ObjectModel, ParsedIntegerKind, ParsedStringKind, RangeModel, TsType,
 };
 use crate::render::runtime::{ModelHelper, ModelHelperFlags, render_model_runtime_helpers};
-use crate::render::{render_jsdoc, ts_object_prop_key, ts_prop_access, ts_prop_key, ts_string};
+use crate::render::{
+    render_jsdoc, ts_object_prop_key, ts_prop_access, ts_prop_key, ts_string, ts_string_prefer_raw,
+};
+
+/// TypeScript type of free-form JSON dictionary values (`additionalProperties: true`).
+///
+/// Strict lint presets reject `Record<string, unknown>`, so dictionary values use
+/// Zod's own JSON type (validated by `z.json()`); bare `{}` schemas stay `unknown`.
+const JSON_VALUE_TYPE: &str = "z.core.util.JSONType";
 
 /// Renders the complete `models.ts` file (single-file models output).
 pub(crate) fn render_models_file(api: &Api, include_helpers: bool) -> String {
@@ -72,6 +80,9 @@ fn render_ts_type_inner(ty: &TsType, optional_undefined: bool) -> String {
         TsType::JsonValue => "unknown".to_owned(),
         TsType::Array { item, .. } => {
             format!("Array<{}>", render_ts_type_inner(item, optional_undefined))
+        }
+        TsType::Map(value) if **value == TsType::JsonValue => {
+            format!("Record<string, {JSON_VALUE_TYPE}>")
         }
         TsType::Map(value) => format!(
             "Record<string, {}>",
@@ -271,7 +282,7 @@ fn render_enum_component(out: &mut String, name: &str, schema_name: &str, enum_m
         let _ = writeln!(out, "export type {name} = {ts_union};");
         let _ = writeln!(
             out,
-            "export const {schema_name} = /*#__PURE__*/ z.codec(z.string(), z.custom<{name}>((v) => typeof v === \"string\"), {{ decode: (s) => s as {name}, encode: (s) => s }});"
+            "export const {schema_name} = /*#__PURE__*/ z.codec(z.string(), z.custom<{name}>((v) => typeof v === \"string\"), {{ decode: (s) => s, encode: (s) => s }});"
         );
     } else {
         let expr = render_closed_enum_zod(&enum_model.values);
@@ -401,11 +412,11 @@ fn render_object_zod(
         } else {
             let _ = writeln!(
                 decode_entries,
-                "...({wire_read} !== undefined ? {{ {domain_key}: {wire_read} }} : {{}}),"
+                "...({wire_read} !== undefined ? {{ {domain_key}: {wire_read} }} : null),"
             );
             let _ = writeln!(
                 encode_entries,
-                "...({domain_read} !== undefined ? {{ {wire_key}: {domain_read} }} : {{}}),"
+                "...({domain_read} !== undefined ? {{ {wire_key}: {domain_read} }} : null),"
             );
         }
     }
@@ -531,10 +542,21 @@ fn render_discriminated_union_zod(
     helpers: &mut ModelHelperFlags,
 ) -> String {
     helpers.enable(ModelHelper::IsRecord);
+    helpers.enable(ModelHelper::WithTag);
+    // A `switch` on the domain tag narrows `value` to the case's branch only when
+    // every branch types the tag as its literal; a `string`- or enum-typed
+    // embedded tag stays in every case, so those unions encode untyped.
+    let typed_encode = du.branches.iter().all(|branch| branch.literal_tag);
+    if !typed_encode {
+        helpers.enable(ModelHelper::EncodeBranch);
+    }
     let domain_type = render_discriminated_union_ts_type(du);
     let wire_prop = ts_string(&du.wire_property);
     let ts_prop_key_str = ts_object_prop_key(&du.ts_property);
     let ts_prop_read = ts_prop_access("value", &du.ts_property);
+    let unexpected_message = format!("unexpected discriminator value for {}", du.wire_property);
+    let unexpected_value_prefix = ts_string(&format!("{unexpected_message}: "));
+    let unexpected_message = ts_string(&unexpected_message);
 
     let mut decode_cases = String::new();
     let mut encode_cases = String::new();
@@ -546,58 +568,46 @@ fn render_discriminated_union_zod(
         } else {
             format!("{}Schema", branch.target_ts_name)
         };
-
-        if branch.embedded {
-            let _ = write!(
-                decode_cases,
-                r#"case {tag}: {{
-  const parsed = {schema_ref}.safeParse(raw);
-  if (!parsed.success) {{
-    for (const issue of parsed.error.issues) ctx.issues.push({{ code: "custom", message: issue.message, path: issue.path, input: raw }});
-    return z.NEVER;
-  }}
-  return parsed.data;
-}}
-"#
-            );
-            let _ = write!(
-                encode_cases,
-                r#"case {tag}: {{
-  const encoded = {schema_ref}.safeEncode(value as never);
-  if (!encoded.success) {{
-    for (const issue of encoded.error.issues) ctx.issues.push({{ code: "custom", message: issue.message, path: issue.path, input: value }});
-    return z.NEVER;
-  }}
-  return encoded.data as unknown as Record<string, unknown>;
-}}
-"#
-            );
+        // Non-embedded branches do not carry the tag, so decoding adds the domain tag.
+        let decoded = if branch.embedded {
+            "parsed.data".to_owned()
         } else {
-            let _ = write!(
-                decode_cases,
-                r#"case {tag}: {{
+            format!("{{ {ts_prop_key_str}: {tag} as const, ...parsed.data }}")
+        };
+
+        let _ = write!(
+            decode_cases,
+            r#"case {tag}: {{
   const parsed = {schema_ref}.safeParse(raw);
   if (!parsed.success) {{
-    for (const issue of parsed.error.issues) ctx.issues.push({{ code: "custom", message: issue.message, path: issue.path, input: raw }});
+    for (const issue of parsed.error.issues) {{
+      ctx.issues.push({{ code: "custom", message: issue.message, path: issue.path, input: raw }});
+    }}
     return z.NEVER;
   }}
-  return {{ {ts_prop_key_str}: {tag} as const, ...(parsed.data as unknown as Record<string, unknown>) }} as {domain_type};
+  return {decoded};
 }}
 "#
-            );
-            let _ = write!(
-                encode_cases,
-                r#"case {tag}: {{
-  const encoded = {schema_ref}.safeEncode(value as never);
+        );
+        let encode_call = if typed_encode {
+            format!("{schema_ref}.safeEncode(value)")
+        } else {
+            format!("__encodeBranch({schema_ref}, value)")
+        };
+        let _ = write!(
+            encode_cases,
+            r#"case {tag}: {{
+  const encoded = {encode_call};
   if (!encoded.success) {{
-    for (const issue of encoded.error.issues) ctx.issues.push({{ code: "custom", message: issue.message, path: issue.path, input: value }});
+    for (const issue of encoded.error.issues) {{
+      ctx.issues.push({{ code: "custom", message: issue.message, path: issue.path, input: value }});
+    }}
     return z.NEVER;
   }}
-  return {{ ...(encoded.data as unknown as Record<string, unknown>), [{wire_prop}]: {tag} }};
+  return __withTag(encoded.data, {wire_prop}, {tag});
 }}
 "#
-            );
-        }
+        );
     }
 
     format!(
@@ -612,20 +622,19 @@ fn render_discriminated_union_zod(
         default:
           ctx.issues.push({{
             code: "custom",
-            message: "unexpected discriminator value for " + {wire_prop} + ": " + String(tag),
+            message: {unexpected_value_prefix} + String(tag),
             input: raw,
           }});
           return z.NEVER;
       }}
     }},
     encode: (value, ctx) => {{
-      const tag: unknown = {ts_prop_read};
-      switch (tag) {{
+      switch ({ts_prop_read}) {{
         {encode_cases}
         default:
           ctx.issues.push({{
             code: "custom",
-            message: "unexpected discriminator value for " + {wire_prop} + ": " + String(tag),
+            message: {unexpected_message},
             input: value,
           }});
           return z.NEVER;
@@ -668,6 +677,9 @@ fn render_zod_expr(
             let inner = render_zod_expr(item, emitted, allow_lazy, helpers);
             render_array_zod(&inner, constraints)
         }
+        TsType::Map(value) if **value == TsType::JsonValue => {
+            "z.record(z.string(), z.json())".to_owned()
+        }
         TsType::Map(value) => {
             let inner = render_zod_expr(value, emitted, allow_lazy, helpers);
             format!("z.record(z.string(), {inner})")
@@ -677,7 +689,7 @@ fn render_zod_expr(
             if e.open {
                 let ts = render_enum_ts_type(e);
                 format!(
-                    "z.codec(z.string(), z.custom<{ts}>((v) => typeof v === \"string\"), {{ decode: (s) => s as {ts}, encode: (s) => s }})"
+                    "z.codec(z.string(), z.custom<{ts}>((v) => typeof v === \"string\"), {{ decode: (s) => s, encode: (s) => s }})"
                 )
             } else {
                 render_closed_enum_zod(&e.values)
@@ -725,7 +737,11 @@ fn render_string_zod(c: &StringConstraints) -> String {
         let _ = write!(expr, ".max({max})");
     }
     if let Some(pattern) = &c.pattern {
-        let _ = write!(expr, ".regex(new RegExp({}))", ts_string(pattern));
+        let _ = write!(
+            expr,
+            ".regex(new RegExp({}))",
+            ts_string_prefer_raw(pattern)
+        );
     }
     expr
 }
@@ -823,17 +839,19 @@ fn render_parsed_string_zod(
             delimiter,
         } => {
             helpers.enable(ModelHelper::Coordinates);
+            // IR targets may reference their user (YAML specs cannot), so a recursive
+            // target that is not emitted yet is referenced lazily.
             let target_schema = if allow_lazy && !emitted.contains(target_ts_name) {
                 format!("z.lazy(() => {target_ts_name}Schema)")
             } else {
                 format!("{target_ts_name}Schema")
             };
             format!(
-                "__coordinatesCodec({target_schema}, {}, {}, {}, {}, {})",
+                "__coordinatesCodec({target_schema}, {}, {}, (v) => [{}, {}], {})",
                 ts_string(&wire_fields[0]),
                 ts_string(&wire_fields[1]),
-                ts_string(&ts_fields[0]),
-                ts_string(&ts_fields[1]),
+                ts_prop_access("v", &ts_fields[0]),
+                ts_prop_access("v", &ts_fields[1]),
                 ts_string(delimiter)
             )
         }

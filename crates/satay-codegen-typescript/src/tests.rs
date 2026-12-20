@@ -372,18 +372,17 @@ paths:
 fn generates_all_workspace_fixtures_cleanly() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let repo_root = manifest_dir.parent().unwrap().parent().unwrap();
-    let fixtures = [
-        "tests/fixtures/simple.yaml",
-        "tests/fixtures/petstore-minimal.yaml",
-        "tests/fixtures/constrained.yaml",
-        "tests/fixtures/inline-enum.yaml",
-        "tests/fixtures/property-identifiers.yaml",
-        "tests/fixtures/split.yaml",
-        "examples/openapi.yaml",
-    ];
+    // Same set `tests/typescript/generate.sh` lints: every fixture plus the example spec.
+    let mut fixtures = fs::read_dir(repo_root.join("tests/fixtures"))
+        .expect("read tests/fixtures")
+        .map(|entry| entry.expect("fixture entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "yaml"))
+        .collect::<Vec<_>>();
+    fixtures.sort();
+    fixtures.push(repo_root.join("examples/openapi.yaml"));
 
-    for rel in fixtures {
-        let path = repo_root.join(rel);
+    for path in fixtures {
+        let rel = path.display();
         let yaml = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let files = generate_from_yaml(&yaml);
         assert!(
@@ -587,7 +586,7 @@ paths:
         "op:\n{op}"
     );
     assert!(
-        op.contains("input.xTags.map(formatParamValue).join(\",\")"),
+        op.contains("input.xTags.map(String).join(\",\")"),
         "expected comma-joined plain header array:\n{op}"
     );
     assert!(
@@ -595,15 +594,10 @@ paths:
         "expected comma-joined encoded header array:\n{op}"
     );
 
-    // Operation with ONLY codec params must not import unused formatParamValue
     let codec_only = find_file(&files, "operations/codecOnly.ts");
     assert!(
         codec_only.contains("encodeParamValue"),
         "codec_only:\n{codec_only}"
-    );
-    assert!(
-        !codec_only.contains("formatParamValue"),
-        "unexpected unused formatParamValue import:\n{codec_only}"
     );
 
     // Rejects object query parameter (constructed via IR)
@@ -805,12 +799,18 @@ fn supports_allof_discriminated_unions_safe_encode_and_escapes_wire_property() {
         allof_models.contains("export type EmbeddedAllOfUnion = ClickEvent | ScrollEvent;"),
         "models:\n{allof_models}"
     );
+    // The embedded tag is a plain `string`, so `switch` cannot narrow `value`
+    // to one branch and encoding goes through the untyped helper.
     assert!(
-        allof_models.contains(".safeEncode(value as never)"),
+        allof_models.contains("__encodeBranch(ClickEventSchema, value)"),
         "models:\n{allof_models}"
     );
     assert!(
-        !allof_models.contains(".encode(value as never)"),
+        allof_models.contains("return __withTag(encoded.data, \"kind\", \"click\");"),
+        "models:\n{allof_models}"
+    );
+    assert!(
+        !allof_models.contains(" as never"),
         "models:\n{allof_models}"
     );
 
@@ -848,30 +848,29 @@ paths: {}
 
     let files = generate_from_yaml(spec);
     let models = find_file(&files, "models.ts");
+    // Non-embedded branches carry a literal domain tag, so each case narrows
+    // `value` and encodes through the typed branch schema.
     assert!(
-        models.contains(".safeEncode(value as never)"),
+        models.contains("const encoded = PlainASchema.safeEncode(value);"),
         "models:\n{models}"
     );
-    assert!(
-        !models.contains(".encode(value as never)"),
-        "models:\n{models}"
-    );
+    assert!(!models.contains("__encodeBranch"), "models:\n{models}");
+    assert!(!models.contains(" as never"), "models:\n{models}");
     assert!(models.contains("default:"), "models:\n{models}");
     assert!(
         models.contains("\"tag`with${inject}\""),
         "expected quoted wire property:\n{models}"
     );
+    // Decoding adds the domain tag to the branch payload; encoding writes the
+    // wire tag over the encoded branch payload.
     assert!(
-        models.contains("...(parsed.data as unknown) as Record<string, unknown>"),
-        "models:\n{models}"
+        models.contains("return {\n\t\t\t\t\ttagWithInject: \"a\" as const,\n\t\t\t\t\t...parsed.data\n\t\t\t\t};"),
+        "expected domain tag added before the decoded payload:\n{models}"
     );
-    let spread_idx = models
-        .find("...(encoded.data as unknown) as Record<string, unknown>")
-        .expect("expected encoded.data spread");
-    let tag_idx = models[spread_idx..]
-        .find("[\"tag`with${inject}\"]: \"a\"")
-        .expect("expected wire tag after spread");
-    assert!(tag_idx > 0);
+    assert!(
+        models.contains("return __withTag(encoded.data, \"tag`with${inject}\", \"a\");"),
+        "expected wire tag written onto encoded payload:\n{models}"
+    );
 
     // 3. Rejects conflicting embedded ts_property across branches
     let conflicting_ts_prop = r##"
@@ -1071,11 +1070,13 @@ paths: {}
         "models:\n{models}"
     );
     assert!(
-        models.contains("value as Record<string, unknown>"),
-        "models:\n{models}"
+        models.contains(
+            "__coordinatesCodec(FullCoordsSchema, \"lat\", \"lon\", (v) => [v.lat, v.lon], \",\")"
+        ),
+        "expected typed domain accessor for coordinate encoding:\n{models}"
     );
     assert!(
-        models.contains("parsed.data as z.output<T>"),
+        models.contains("__noneIf([\"\", \"-\"], __stringToInt)"),
         "models:\n{models}"
     );
 
