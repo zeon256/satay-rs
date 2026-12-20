@@ -131,6 +131,10 @@ pub(crate) struct DiscriminatedBranch {
     pub(crate) target_ts_name: String,
     /// True when the branch component itself already declares the discriminator property.
     pub(crate) embedded: bool,
+    /// True when the branch's domain type declares the discriminator as exactly
+    /// `tag_value` (non-embedded branches, and embedded `const`/singleton-enum tags),
+    /// so a `switch` on the domain tag narrows the union to this branch.
+    pub(crate) literal_tag: bool,
 }
 
 /// A string-encoded numeric range (`{ min: number | null; max: number | null }`).

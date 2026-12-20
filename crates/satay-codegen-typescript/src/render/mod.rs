@@ -2,6 +2,7 @@
 
 mod api;
 mod group;
+mod literals;
 mod models;
 mod operation;
 mod runtime;
@@ -247,6 +248,7 @@ pub(crate) fn format_ts(raw: &str) -> Result<String, Error> {
         .with_options(options)
         .build(&parsed.program)
         .code;
+    let printed = literals::normalize_literals(printed);
 
     Ok(format!("{GENERATED_HEADER}\n{printed}"))
 }
@@ -254,6 +256,25 @@ pub(crate) fn format_ts(raw: &str) -> Result<String, Error> {
 /// Escapes a Rust string as a double-quoted TypeScript string literal.
 pub(crate) fn ts_string(value: &str) -> String {
     serde_json::to_string(value).expect("string serialization never fails")
+}
+
+/// Escapes a Rust string as a TypeScript string expression, preferring a
+/// `String.raw` template when the value contains backslashes and can be
+/// written verbatim (no backtick, `${`, control character, or trailing odd
+/// backslash), so regex sources read without doubled escapes.
+pub(crate) fn ts_string_prefer_raw(value: &str) -> String {
+    let trailing_backslashes = value.chars().rev().take_while(|&c| c == '\\').count();
+    let raw_safe = value.contains('\\')
+        && !value.contains('`')
+        && !value.contains("${")
+        && !value.chars().any(char::is_control)
+        && !value.contains(['\u{2028}', '\u{2029}'])
+        && trailing_backslashes % 2 == 0;
+    if raw_safe {
+        format!("String.raw`{value}`")
+    } else {
+        ts_string(value)
+    }
 }
 
 /// Formats an interface/type property key, quoting it if it is `__proto__` or
@@ -327,3 +348,6 @@ pub(crate) fn render_jsdoc(description: Option<&str>) -> String {
         out
     }
 }
+
+#[cfg(test)]
+mod tests;

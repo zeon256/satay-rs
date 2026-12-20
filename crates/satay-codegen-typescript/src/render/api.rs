@@ -19,14 +19,20 @@ pub(crate) fn render_api_file(api: &Api) -> String {
 
     render_api_options_interface(api, &mut out);
 
-    // Api class
+    // Api class. Fields are emitted only when something reads them: the
+    // cached auth headers/query only feed group getters, and the base URL
+    // also feeds credential setters.
     out.push_str("export class Api {\n");
-    out.push_str("  readonly #baseUrl: string;\n");
+    if stores_base_url(api) {
+        out.push_str("  readonly #baseUrl: string;\n");
+    }
     for scheme in &api.security_schemes {
         let _ = writeln!(out, "  readonly #{}: string | undefined;", scheme.ts_name);
     }
-    out.push_str("  readonly #authHeaders: Record<string, string> | undefined;\n");
-    out.push_str("  readonly #authQuery: readonly string[] | undefined;\n");
+    if !api.groups.is_empty() {
+        out.push_str("  readonly #authHeaders: Record<string, string> | undefined;\n");
+        out.push_str("  readonly #authQuery: ReadonlyArray<string> | undefined;\n");
+    }
     for group in &api.groups {
         let _ = writeln!(
             out,
@@ -77,19 +83,28 @@ fn credential_doc(scheme: &SecurityScheme) -> Option<Cow<'_, str>> {
     }))
 }
 
+/// Whether `Api` reads its base URL after construction (group getters or credential setters).
+fn stores_base_url(api: &Api) -> bool {
+    !api.groups.is_empty() || !api.security_schemes.is_empty()
+}
+
 fn render_api_imports(api: &Api, out: &mut String) {
-    let has_header_auth = api.security_schemes.iter().any(|s| {
-        matches!(
-            s.transport,
-            CredentialTransport::Header(_)
-                | CredentialTransport::Cookie(_)
-                | CredentialTransport::Bearer { .. }
-        )
-    });
-    let has_query_auth = api
-        .security_schemes
-        .iter()
-        .any(|s| matches!(s.transport, CredentialTransport::Query(_)));
+    // Credentials are only encoded into cached auth headers/query when group getters use them.
+    let has_groups = !api.groups.is_empty();
+    let has_header_auth = has_groups
+        && api.security_schemes.iter().any(|s| {
+            matches!(
+                s.transport,
+                CredentialTransport::Header(_)
+                    | CredentialTransport::Cookie(_)
+                    | CredentialTransport::Bearer { .. }
+            )
+        });
+    let has_query_auth = has_groups
+        && api
+            .security_schemes
+            .iter()
+            .any(|s| matches!(s.transport, CredentialTransport::Query(_)));
 
     let mut rt_imports = vec![];
     if has_header_auth {
@@ -135,12 +150,23 @@ fn render_api_options_interface(api: &Api, out: &mut String) {
 }
 
 fn render_api_constructor(api: &Api, out: &mut String) {
-    if api.server_url.is_some() {
-        out.push_str("  constructor(options: ApiOptions = {}) {\n");
-        out.push_str("    this.#baseUrl = options.baseUrl ?? SERVER_URL;\n");
+    let options = if stores_base_url(api) {
+        "options"
     } else {
-        out.push_str("  constructor(options: ApiOptions) {\n");
-        out.push_str("    this.#baseUrl = options.baseUrl;\n");
+        "_options"
+    };
+    let default = if api.server_url.is_some() {
+        " = {}"
+    } else {
+        ""
+    };
+    let _ = writeln!(out, "  constructor({options}: ApiOptions{default}) {{");
+    if stores_base_url(api) {
+        if api.server_url.is_some() {
+            out.push_str("    this.#baseUrl = options.baseUrl ?? SERVER_URL;\n");
+        } else {
+            out.push_str("    this.#baseUrl = options.baseUrl;\n");
+        }
     }
     for scheme in &api.security_schemes {
         let _ = writeln!(
@@ -148,6 +174,10 @@ fn render_api_constructor(api: &Api, out: &mut String) {
             "    this.#{} = options.{} && options.{}.length > 0 ? options.{} : undefined;",
             scheme.ts_name, scheme.ts_name, scheme.ts_name, scheme.ts_name
         );
+    }
+    if api.groups.is_empty() {
+        out.push_str("  }\n\n");
+        return;
     }
 
     // Precompute cached auth headers once, in declaration order (later
@@ -165,7 +195,7 @@ fn render_api_constructor(api: &Api, out: &mut String) {
             .iter()
             .any(|s| matches!(s.transport, CredentialTransport::Cookie(_)));
         if has_cookies {
-            out.push_str("    const cookies: string[] = [];\n");
+            out.push_str("    const cookies: Array<string> = [];\n");
         }
         for scheme in &api.security_schemes {
             let field = &scheme.ts_name;
@@ -210,7 +240,7 @@ fn render_api_constructor(api: &Api, out: &mut String) {
     if query_schemes.peek().is_none() {
         out.push_str("    this.#authQuery = undefined;\n");
     } else {
-        out.push_str("    const queryPairs: string[] = [];\n");
+        out.push_str("    const queryPairs: Array<string> = [];\n");
         for (scheme, wire_name) in query_schemes {
             let _ = writeln!(
                 out,
@@ -232,7 +262,7 @@ fn render_api_methods(api: &Api, out: &mut String) {
     for scheme in &api.security_schemes {
         let _ = writeln!(
             out,
-            "      ...(this.#{} !== undefined ? {{ {}: this.#{} }} : {{}}),",
+            "      ...(this.#{} !== undefined ? {{ {}: this.#{} }} : null),",
             scheme.ts_name, scheme.ts_name, scheme.ts_name
         );
     }
@@ -251,13 +281,13 @@ fn render_api_methods(api: &Api, out: &mut String) {
             if other.ts_name == scheme.ts_name {
                 let _ = writeln!(
                     out,
-                    "      ...(value !== undefined && value.length > 0 ? {{ {}: value }} : {{}}),",
+                    "      ...(value !== undefined && value.length > 0 ? {{ {}: value }} : null),",
                     other.ts_name
                 );
             } else {
                 let _ = writeln!(
                     out,
-                    "      ...(this.#{} !== undefined ? {{ {}: this.#{} }} : {{}}),",
+                    "      ...(this.#{} !== undefined ? {{ {}: this.#{} }} : null),",
                     other.ts_name, other.ts_name, other.ts_name
                 );
             }

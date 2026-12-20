@@ -854,7 +854,7 @@ impl<'a> SchemaLowerer<'a> {
                 context,
             )?;
 
-            let (tag_value, embedded) = if let Some(info) = embedded_info {
+            let (tag_value, embedded, literal_tag) = if let Some(info) = embedded_info {
                 record_embedded_ts_property(
                     &mut embedded_ts_property,
                     &info.ts_name,
@@ -862,6 +862,7 @@ impl<'a> SchemaLowerer<'a> {
                     &discriminator.property_name,
                     context,
                 )?;
+                let literal_tag = matches!(info.tag, EmbeddedDiscriminatorTag::Fixed(_));
                 let resolved_tag = resolve_embedded_discriminator_tag(
                     info.tag,
                     explicit_by_target.get(&target_id),
@@ -869,13 +870,13 @@ impl<'a> SchemaLowerer<'a> {
                     &target_def.source_name,
                     context,
                 )?;
-                (resolved_tag, true)
+                (resolved_tag, true, literal_tag)
             } else {
                 let tag = explicit_by_target
                     .get(&target_id)
                     .cloned()
                     .unwrap_or_else(|| target_def.source_name.clone());
-                (tag, false)
+                (tag, false, true)
             };
 
             if !seen_tags.insert(tag_value.clone()) {
@@ -891,6 +892,7 @@ impl<'a> SchemaLowerer<'a> {
                 tag_value,
                 target_ts_name,
                 embedded,
+                literal_tag,
             });
         }
 

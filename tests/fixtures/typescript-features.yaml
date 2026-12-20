@@ -1,0 +1,695 @@
+openapi: 3.1.0
+info:
+  title: TypeScript Feature Coverage
+  version: 1.0.0
+  description: >-
+    Exercises every TypeScript generator template (inline codec helpers,
+    discriminated unions, recursion and lazy references, projections, every
+    credential transport, every parameter encoding, and literals that need
+    lint-specific printing) so lint and type checks cover all of them.
+servers:
+  - url: https://api.example.test/v1
+security:
+  - headerKey: []
+  - queryKey: []
+  - bearer: []
+  - session: []
+    prefs: []
+  - oauth: []
+  - oidc: []
+components:
+  securitySchemes:
+    headerKey:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: Header API key.
+    queryKey:
+      type: apiKey
+      in: query
+      name: api_key
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    session:
+      type: apiKey
+      in: cookie
+      name: SESSION_ID
+    prefs:
+      type: apiKey
+      in: cookie
+      name: prefs
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.example.test/token
+          scopes: {}
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://auth.example.test/.well-known/openid-configuration
+  schemas:
+    Status:
+      description: Open string enum.
+      anyOf:
+        - type: string
+          enum: [active, paused]
+        - type: string
+    Color:
+      type: string
+      enum: [red, green, blue]
+    Single:
+      type: string
+      enum: [only]
+    Mode:
+      type: string
+      enum: [fast, slow]
+      default: fast
+    PageSize:
+      type: integer
+      minimum: 1
+      default: 50
+    Metadata:
+      type: object
+      additionalProperties: true
+    AnyValue: {}
+    Labels:
+      type: object
+      additionalProperties:
+        type: string
+    Point:
+      type: object
+      required: [lat, lon]
+      properties:
+        lat:
+          type: number
+          minimum: -90
+          maximum: 90
+        lon:
+          type: number
+          minimum: -180
+          maximum: 180
+    Measurement:
+      description: Object whose wire names differ from domain names.
+      type: object
+      required: [reading_count, temp_range, observed_at, location, sentinel_num, lenient_num]
+      properties:
+        reading_count:
+          type: string
+          x-satay:
+            parse-as: i32
+        mean_value:
+          type: string
+          x-satay:
+            parse-as: f64
+        is_valid:
+          type: string
+          x-satay:
+            parse-as: bool
+        is_flagged:
+          type: string
+          x-satay:
+            parse-as: bool
+            true-values: ["Y", "Yes"]
+            false-values: ["N", "No"]
+            unknown-as: false
+        active_flag:
+          type: integer
+          x-satay:
+            parse-as: bool
+        temp_range:
+          type: string
+          minimum: -50
+          maximum: 50
+          x-satay:
+            parse-as: integer-range
+            integer-type: i32
+        ratio_range:
+          type: string
+          x-satay:
+            parse-as: number-range
+        observed_at:
+          type: string
+          x-satay:
+            parse-as: offset-datetime
+        local_time:
+          type: string
+          x-satay:
+            parse-as: naive-datetime
+        day:
+          type: string
+          x-satay:
+            parse-as: date
+        clock:
+          type: string
+          x-satay:
+            parse-as: time
+        epoch:
+          type: integer
+          format: unixtime
+        epoch_text:
+          type: string
+          format: unixtime
+        location:
+          type: string
+          x-satay:
+            parse-as: coordinates
+            target:
+              $ref: "#/components/schemas/Point"
+            fields: [lat, lon]
+            delimiter: ","
+        sentinel_num:
+          type: string
+          x-satay:
+            parse-as: i32
+            none-if: ["", "-"]
+        lenient_num:
+          type: string
+          x-satay:
+            parse-as: i32
+            treat-error-as-none: true
+        status:
+          $ref: "#/components/schemas/Status"
+        color:
+          $ref: "#/components/schemas/Color"
+        code:
+          type: string
+          pattern: "^[A-Z]{2}\\d+$"
+        tags:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: string
+        labels:
+          $ref: "#/components/schemas/Labels"
+        metadata:
+          $ref: "#/components/schemas/Metadata"
+        nullable_note:
+          type: [string, "null"]
+        extra:
+          type: object
+          additionalProperties: true
+        anything: {}
+    Plain:
+      description: Object whose wire names equal domain names.
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        score:
+          type: number
+          exclusiveMinimum: 0
+          exclusiveMaximum: 100
+        kind:
+          type: string
+          const: plain
+        __proto__:
+          type: string
+    TreeNode:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+        child_nodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TreeNode"
+    RecursiveUnion:
+      anyOf:
+        - type: string
+        - type: array
+          items:
+            $ref: "#/components/schemas/RecursiveUnion"
+    RecursiveAlias:
+      type: array
+      items:
+        $ref: "#/components/schemas/RecursiveAlias"
+    ClickPayload:
+      type: object
+      required: [x, y]
+      properties:
+        x:
+          type: number
+        y:
+          type: number
+    ScrollPayload:
+      type: object
+      required: [delta]
+      properties:
+        delta:
+          type: number
+    Event:
+      description: Discriminated union whose branches do not embed the tag.
+      oneOf:
+        - $ref: "#/components/schemas/ClickPayload"
+        - $ref: "#/components/schemas/ScrollPayload"
+      discriminator:
+        propertyName: event_type
+        mapping:
+          click: "#/components/schemas/ClickPayload"
+          scroll: "#/components/schemas/ScrollPayload"
+    Cat:
+      type: object
+      required: [pet_type, lives]
+      properties:
+        pet_type:
+          type: string
+          const: cat
+        lives:
+          type: integer
+    Dog:
+      type: object
+      required: [pet_type, good]
+      properties:
+        pet_type:
+          type: string
+          const: dog
+        good:
+          type: boolean
+    Pet:
+      description: Discriminated union whose branches embed the tag.
+      oneOf:
+        - $ref: "#/components/schemas/Cat"
+        - $ref: "#/components/schemas/Dog"
+      discriminator:
+        propertyName: pet_type
+        mapping:
+          cat: "#/components/schemas/Cat"
+          dog: "#/components/schemas/Dog"
+    Group:
+      description: Listed before Shape so Shape renders a lazy branch reference.
+      type: object
+      required: [shape, members]
+      properties:
+        shape:
+          type: string
+          const: group
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/Shape"
+    Circle:
+      type: object
+      required: [shape, radius]
+      properties:
+        shape:
+          type: string
+          const: circle
+        radius:
+          type: number
+    Shape:
+      description: Recursive discriminated union.
+      oneOf:
+        - $ref: "#/components/schemas/Circle"
+        - $ref: "#/components/schemas/Group"
+      discriminator:
+        propertyName: shape
+        mapping:
+          circle: "#/components/schemas/Circle"
+          group: "#/components/schemas/Group"
+    Escapes:
+      description: Literals the printer must emit with separators and without escaped backslashes.
+      type: object
+      required: ['we\ird']
+      properties:
+        'we\ird':
+          type: string
+          const: 'a\b'
+        drive:
+          type: string
+          enum: ['C:\tmp', plain]
+        port:
+          type: integer
+          minimum: 1024
+          maximum: 65535
+        wide:
+          type: integer
+          format: int32
+          minimum: -2147483648
+          maximum: 2147483647
+        big_ratio:
+          type: number
+          minimum: 0.000001
+          maximum: 1234567.891011
+        ticks:
+          type: string
+          pattern: '^`\d+`$'
+    IdOrName:
+      anyOf:
+        - type: integer
+        - type: string
+    DateAlias:
+      type: string
+      x-satay:
+        parse-as: date
+    Window:
+      type: string
+      x-satay:
+        parse-as: number-range
+    Envelope:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: array
+          items:
+            $ref: "#/components/schemas/LinkItem"
+    LinkItem:
+      type: object
+      required: [link]
+      properties:
+        link:
+          type: string
+    Problem:
+      type: object
+      properties:
+        message:
+          type: string
+    TreeResponse:
+      type: object
+      required: [root, union, alias]
+      properties:
+        root:
+          $ref: "#/components/schemas/TreeNode"
+        union:
+          $ref: "#/components/schemas/RecursiveUnion"
+        alias:
+          $ref: "#/components/schemas/RecursiveAlias"
+        id:
+          $ref: "#/components/schemas/IdOrName"
+        window:
+          $ref: "#/components/schemas/Window"
+        single:
+          $ref: "#/components/schemas/Single"
+        shape:
+          $ref: "#/components/schemas/Shape"
+        escapes:
+          $ref: "#/components/schemas/Escapes"
+    Wrapper:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: "#/components/schemas/Plain"
+paths:
+  /measurements/{measurement_id}:
+    parameters:
+      - name: measurement_id
+        in: path
+        required: true
+        schema:
+          type: string
+          x-satay:
+            parse-as: i32
+    get:
+      operationId: getMeasurement
+      tags: [Measurements]
+      description: Path codec, every query and header parameter shape.
+      parameters:
+        - name: day
+          in: query
+          required: true
+          schema:
+            type: string
+            x-satay:
+              parse-as: date
+        - name: window
+          in: query
+          required: false
+          schema:
+            type: string
+            minimum: -10
+            maximum: 100
+            x-satay:
+              parse-as: integer-range
+              integer-type: i32
+        - name: dates
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              x-satay:
+                parse-as: date
+        - name: ids
+          in: query
+          required: true
+          schema:
+            type: array
+            items:
+              type: integer
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: verbose
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: color
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Color"
+        - name: flagged
+          in: query
+          required: false
+          schema:
+            type: string
+            default: "Y"
+            x-satay:
+              parse-as: bool
+              true-values: ["Y"]
+              false-values: ["N"]
+        - name: mode
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Mode"
+        - name: since_day
+          in: query
+          required: false
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/DateAlias"
+            default: "2024-01-01"
+        - name: 'dir\path'
+          in: query
+          required: false
+          schema:
+            type: string
+            default: 'C:\tmp'
+        - name: X-Page-Size
+          in: header
+          required: false
+          schema:
+            $ref: "#/components/schemas/PageSize"
+        - name: X-Tags
+          in: header
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: X-Dates
+          in: header
+          required: true
+          schema:
+            type: array
+            items:
+              type: string
+              x-satay:
+                parse-as: date
+        - name: X-Trace
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: X-Mode
+          in: header
+          required: false
+          schema:
+            type: string
+            default: fast
+        - name: X-Since
+          in: header
+          required: false
+          schema:
+            type: string
+            x-satay:
+              parse-as: offset-datetime
+        - name: X-Strict
+          in: header
+          required: false
+          schema:
+            type: string
+            default: "N"
+            x-satay:
+              parse-as: bool
+              true-values: ["Y"]
+              false-values: ["N"]
+        - name: X-Day
+          in: header
+          required: true
+          schema:
+            $ref: "#/components/schemas/DateAlias"
+        - name: X-Until
+          in: header
+          required: false
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/DateAlias"
+            default: "2024-12-31"
+        - name: X-Days
+          in: header
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              x-satay:
+                parse-as: date
+      responses:
+        "200":
+          description: Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Measurement"
+        "404":
+          description: Not found
+        4XX:
+          description: Client error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        5XX:
+          description: Server error
+    put:
+      operationId: replaceMeasurement
+      tags: [Measurements]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Measurement"
+      responses:
+        "204":
+          description: Replaced
+  /items:
+    get:
+      operationId: listItems
+      tags: [Items]
+      x-satay:
+        output:
+          unwrap-field: value
+          map-field: link
+      responses:
+        "200":
+          description: Links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+    post:
+      operationId: createItem
+      tags: [Items]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Plain"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plain"
+  /items/wrapped:
+    get:
+      operationId: getWrapped
+      tags: [Items]
+      x-satay:
+        output:
+          unwrap-field: data
+      responses:
+        "200":
+          description: Unwrapped
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Wrapper"
+  /events:
+    post:
+      operationId: postEvent
+      tags: [Events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Event"
+      responses:
+        "200":
+          description: Echo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+  /tree:
+    get:
+      operationId: getTree
+      responses:
+        "200":
+          description: Tree
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TreeResponse"
+  /inline:
+    post:
+      operationId: inlineCodecs
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+                x-satay:
+                  parse-as: integer-range
+      responses:
+        "200":
+          description: Timestamp
+          content:
+            application/json:
+              schema:
+                type: string
+                x-satay:
+                  parse-as: naive-datetime
+  /ping:
+    get:
+      operationId: ping
+      security: []
+      responses:
+        "204":
+          description: Pong

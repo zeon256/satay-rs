@@ -34,9 +34,9 @@ pub(crate) fn render_group_file(api: &Api, group: &ApiGroup) -> String {
     let _ = writeln!(out, "export class {} {{", group.class_name);
     out.push_str("  readonly #baseUrl: string;\n");
     out.push_str("  readonly #authHeaders: Record<string, string> | undefined;\n");
-    out.push_str("  readonly #authQuery: readonly string[] | undefined;\n\n");
+    out.push_str("  readonly #authQuery: ReadonlyArray<string> | undefined;\n\n");
     out.push_str(
-        "  constructor(baseUrl: string, authHeaders?: Record<string, string>, authQuery?: readonly string[]) {\n",
+        "  constructor(baseUrl: string, authHeaders?: Record<string, string>, authQuery?: ReadonlyArray<string>) {\n",
     );
     out.push_str("    this.#baseUrl = baseUrl;\n");
     out.push_str("    this.#authHeaders = authHeaders;\n");

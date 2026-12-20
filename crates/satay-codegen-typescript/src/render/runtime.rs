@@ -2,7 +2,7 @@
 
 /// Individual inline Zod v4 codec helpers that may be emitted in `models.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u16)]
+#[repr(u32)]
 pub(crate) enum ModelHelper {
     IsRecord = 1 << 0,
     StringToInt = 1 << 1,
@@ -19,19 +19,21 @@ pub(crate) enum ModelHelper {
     Coordinates = 1 << 12,
     NoneIf = 1 << 13,
     TreatErrorAsNull = 1 << 14,
+    EncodeBranch = 1 << 15,
+    WithTag = 1 << 16,
 }
 
 /// Bitset of inline Zod v4 codec helpers needed in `models.ts`.
 #[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct ModelHelperFlags(u16);
+pub(crate) struct ModelHelperFlags(u32);
 
 impl ModelHelperFlags {
     pub(crate) fn enable(&mut self, helper: ModelHelper) {
-        self.0 |= helper as u16;
+        self.0 |= helper as u32;
     }
 
     fn has(self, helper: ModelHelper) -> bool {
-        (self.0 & (helper as u16)) != 0
+        (self.0 & (helper as u32)) != 0
     }
 }
 
@@ -108,11 +110,19 @@ pub(crate) fn render_model_runtime_helpers(flags: ModelHelperFlags) -> String {
         out.push_str(HELPER_TREAT_ERROR_AS_NULL);
         out.push('\n');
     }
+    if flags.has(ModelHelper::EncodeBranch) {
+        out.push_str(HELPER_ENCODE_BRANCH);
+        out.push('\n');
+    }
+    if flags.has(ModelHelper::WithTag) {
+        out.push_str(HELPER_WITH_TAG);
+        out.push('\n');
+    }
 
     out
 }
 
-const HELPER_IS_RECORD: &str = r#"const __isRecord = (value: unknown): value is Record<string, unknown> =>
+const HELPER_IS_RECORD: &str = r#"const __isRecord = (value: unknown): boolean =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 "#;
 
@@ -164,14 +174,18 @@ const HELPER_STRING_TO_NUMBER: &str = r#"const __stringToNumber = /*#__PURE__*/ 
     }
     return parsed;
   },
-  encode: (value) => String(value),
+  encode: String,
 });
 "#;
 
 const HELPER_STRING_TO_BOOL: &str = r#"const __stringToBool = /*#__PURE__*/ z.codec(z.string(), z.boolean(), {
   decode: (value, ctx) => {
-    if (value === "true" || value === "1") return true;
-    if (value === "false" || value === "0") return false;
+    if (value === "true" || value === "1") {
+      return true;
+    }
+    if (value === "false" || value === "0") {
+      return false;
+    }
     ctx.issues.push({
       code: "custom",
       message: `invalid boolean string: ${value}`,
@@ -185,8 +199,12 @@ const HELPER_STRING_TO_BOOL: &str = r#"const __stringToBool = /*#__PURE__*/ z.co
 
 const HELPER_INT_TO_BOOL: &str = r#"const __intToBool = /*#__PURE__*/ z.codec(z.number().int(), z.boolean(), {
   decode: (value, ctx) => {
-    if (value === 1) return true;
-    if (value === 0) return false;
+    if (value === 1) {
+      return true;
+    }
+    if (value === 0) {
+      return false;
+    }
     ctx.issues.push({
       code: "custom",
       message: `invalid integer boolean: ${value}`,
@@ -199,15 +217,21 @@ const HELPER_INT_TO_BOOL: &str = r#"const __intToBool = /*#__PURE__*/ z.codec(z.
 "#;
 
 const HELPER_MAPPED_BOOL: &str = r#"function __mappedBool(
-  trueValues: readonly string[],
-  falseValues: readonly string[],
+  trueValues: readonly [string, ...Array<string>],
+  falseValues: readonly [string, ...Array<string>],
   unknownAs?: boolean,
 ) {
   return z.codec(z.string(), z.boolean(), {
     decode: (value, ctx) => {
-      if (trueValues.includes(value)) return true;
-      if (falseValues.includes(value)) return false;
-      if (unknownAs !== undefined) return unknownAs;
+      if (trueValues.includes(value)) {
+        return true;
+      }
+      if (falseValues.includes(value)) {
+        return false;
+      }
+      if (unknownAs !== undefined) {
+        return unknownAs;
+      }
       ctx.issues.push({
         code: "custom",
         message: `unexpected mapped boolean value: ${value}`,
@@ -215,7 +239,7 @@ const HELPER_MAPPED_BOOL: &str = r#"function __mappedBool(
       });
       return z.NEVER;
     },
-    encode: (value) => (value ? trueValues[0]! : falseValues[0]!),
+    encode: (value) => (value ? trueValues[0] : falseValues[0]),
   });
 }
 "#;
@@ -260,14 +284,18 @@ const HELPER_UNIX_TIME_STRING: &str = r"const __unixTimeStringToDate = /*#__PURE
 
 const HELPER_RANGE: &str = r#"function __rangeCodec(boundSchema: z.ZodType<number, number>, integer: boolean) {
   const numPat = integer
-    ? "[+-]?\\d+"
-    : "[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
-  const rangeRe = new RegExp(`^(${numPat})?\\s*-\\s*(${numPat})?$`);
+    ? String.raw`[+-]?\d+`
+    : String.raw`[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?`;
+  const rangeRe = new RegExp(String.raw`^(${numPat})?\s*-\s*(${numPat})?$`);
   const singleRe = new RegExp(`^${numPat}$`);
   const parseBound = (raw: string | undefined): number | null | undefined => {
-    if (raw === undefined || raw.length === 0) return null;
+    if (raw === undefined || raw.length === 0) {
+      return null;
+    }
     const num = Number(raw);
-    if (integer) return Number.isSafeInteger(num) ? num : undefined;
+    if (integer) {
+      return Number.isSafeInteger(num) ? num : undefined;
+    }
     return Number.isFinite(num) ? num : undefined;
   };
   return z.codec(
@@ -283,7 +311,9 @@ const HELPER_RANGE: &str = r#"function __rangeCodec(boundSchema: z.ZodType<numbe
     {
       decode: (value, ctx) => {
         const trimmed = value.trim();
-        if (trimmed.length === 0) return { min: null, max: null };
+        if (trimmed.length === 0) {
+          return { min: null, max: null };
+        }
         let rawMin: string | undefined;
         let rawMax: string | undefined;
         const rangeMatch = rangeRe.exec(trimmed);
@@ -322,9 +352,15 @@ const HELPER_RANGE: &str = r#"function __rangeCodec(boundSchema: z.ZodType<numbe
         return { min, max };
       },
       encode: ({ min, max }) => {
-        if (min !== null && max !== null) return `${min}-${max}`;
-        if (min !== null) return `${min}-`;
-        if (max !== null) return `-${max}`;
+        if (min !== null && max !== null) {
+          return `${min}-${max}`;
+        }
+        if (min !== null) {
+          return `${min}-`;
+        }
+        if (max !== null) {
+          return `-${max}`;
+        }
         return "";
       },
     },
@@ -336,8 +372,7 @@ const HELPER_COORDINATES: &str = r#"function __coordinatesCodec<T extends object
   targetSchema: z.ZodType<T, unknown>,
   wireA: string,
   wireB: string,
-  domainA: string,
-  domainB: string,
+  domainPair: (value: T) => readonly [unknown, unknown],
   delimiter: string,
 ) {
   return z.codec(
@@ -345,8 +380,8 @@ const HELPER_COORDINATES: &str = r#"function __coordinatesCodec<T extends object
     z.custom<T>(__isRecord, { message: "Expected coordinate object" }),
     {
       decode: (value, ctx) => {
-        const parts = value.split(delimiter);
-        if (parts.length !== 2) {
+        const [rawA, rawB, ...rest] = value.split(delimiter).map((part) => part.trim());
+        if (rawA === undefined || rawB === undefined || rest.length > 0) {
           ctx.issues.push({
             code: "custom",
             message: `expected 2 coordinate values separated by '${delimiter}'`,
@@ -354,8 +389,6 @@ const HELPER_COORDINATES: &str = r#"function __coordinatesCodec<T extends object
           });
           return z.NEVER;
         }
-        const rawA = parts[0]!.trim();
-        const rawB = parts[1]!.trim();
         if (rawA.length === 0 || rawB.length === 0) {
           ctx.issues.push({
             code: "custom",
@@ -390,23 +423,27 @@ const HELPER_COORDINATES: &str = r#"function __coordinatesCodec<T extends object
         return parsed.data;
       },
       encode: (value) => {
-        const record = value as Record<string, unknown>;
-        return `${String(record[domainA])}${delimiter}${String(record[domainB])}`;
+        const [a, b] = domainPair(value);
+        return `${String(a)}${delimiter}${String(b)}`;
       },
     },
   );
 }
 "#;
 
-const HELPER_NONE_IF: &str = r#"function __noneIf<T extends z.ZodType<unknown, unknown>>(
-  sentinels: readonly string[],
-  inner: T,
+const HELPER_NONE_IF: &str = r#"function __noneIf<T>(
+  sentinels: ReadonlyArray<string>,
+  inner: z.ZodType<T, string>,
 ) {
-  return z.codec(z.string().nullable(), z.custom<z.output<T> | null>(), {
+  return z.codec(z.string().nullable(), z.custom<T | null>(), {
     decode: (value, ctx) => {
-      if (value === null || sentinels.includes(value)) return null;
+      if (value === null || sentinels.includes(value)) {
+        return null;
+      }
       const parsed = inner.safeParse(value);
-      if (parsed.success) return parsed.data as z.output<T>;
+      if (parsed.success) {
+        return parsed.data;
+      }
       for (const issue of parsed.error.issues) {
         ctx.issues.push({
           code: "custom",
@@ -418,9 +455,13 @@ const HELPER_NONE_IF: &str = r#"function __noneIf<T extends z.ZodType<unknown, u
       return z.NEVER;
     },
     encode: (value, ctx) => {
-      if (value === null) return null;
+      if (value === null) {
+        return null;
+      }
       const encoded = inner.safeEncode(value);
-      if (encoded.success) return encoded.data as string;
+      if (encoded.success) {
+        return encoded.data;
+      }
       for (const issue of encoded.error.issues) {
         ctx.issues.push({
           code: "custom",
@@ -435,16 +476,20 @@ const HELPER_NONE_IF: &str = r#"function __noneIf<T extends z.ZodType<unknown, u
 }
 "#;
 
-const HELPER_TREAT_ERROR_AS_NULL: &str = r#"function __treatErrorAsNull<T extends z.ZodType<unknown, unknown>>(inner: T) {
-  return z.codec(z.unknown(), z.custom<z.output<T> | null>(), {
+const HELPER_TREAT_ERROR_AS_NULL: &str = r#"function __treatErrorAsNull<T>(inner: z.ZodType<T, unknown>) {
+  return z.codec(z.unknown(), z.custom<T | null>(), {
     decode: (value) => {
       const parsed = inner.safeParse(value);
-      return parsed.success ? (parsed.data as z.output<T>) : null;
+      return parsed.success ? parsed.data : null;
     },
     encode: (value, ctx) => {
-      if (value === null) return null;
+      if (value === null) {
+        return null;
+      }
       const encoded = inner.safeEncode(value);
-      if (encoded.success) return encoded.data;
+      if (encoded.success) {
+        return encoded.data;
+      }
       for (const issue of encoded.error.issues) {
         ctx.issues.push({
           code: "custom",
@@ -457,6 +502,16 @@ const HELPER_TREAT_ERROR_AS_NULL: &str = r#"function __treatErrorAsNull<T extend
     },
   });
 }
+"#;
+
+const HELPER_ENCODE_BRANCH: &str = r"const __encodeBranch = (schema: z.ZodType<unknown, unknown>, value: unknown) =>
+  schema.safeEncode(value);
+";
+
+// Recursive branch schemas are typed `z.ZodType<T, unknown>`, so the encoded
+// payload is `unknown` and cannot be spread directly.
+const HELPER_WITH_TAG: &str = r#"const __withTag = (data: unknown, key: string, tag: string) =>
+  typeof data === "object" && data !== null ? { ...data, [key]: tag } : { [key]: tag };
 "#;
 
 /// Renders the inline client `runtime.ts` file (depends on `zod` and `better-result`).
@@ -537,7 +592,7 @@ const RUNTIME_ENCODE_ERROR: &str = r#"
 /** Request payload or parameter failed schema encoding. */
 export class EncodeError extends TaggedError("EncodeError")<{
   message: string;
-  issues: z.core.$ZodIssue[];
+  issues: Array<z.core.$ZodIssue>;
 }> {}
 "#;
 
@@ -569,7 +624,7 @@ export class DecodeError extends TaggedError("DecodeError")<{
   status: number;
   headers: Record<string, string>;
   raw: unknown;
-  issues: z.core.$ZodIssue[];
+  issues: Array<z.core.$ZodIssue>;
 }> {}
 "#;
 
@@ -626,7 +681,7 @@ export function setHeader(
 
 /** Encodes a single path segment using RFC 3986 unreserved characters. */
 export function encodePathSegment(value: string): string {
-  return encodeURIComponent(value).replace(
+  return encodeURIComponent(value).replaceAll(
     /[!'()*]/g,
     (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
   );
@@ -634,7 +689,7 @@ export function encodePathSegment(value: string): string {
 
 /** Formats a query parameter key-value pair. */
 export function appendQueryPair(
-  pairs: string[],
+  pairs: Array<string>,
   key: string,
   value: string,
 ): void {
@@ -645,7 +700,7 @@ export function appendQueryPair(
 export function buildUrl(
   baseUrl: string,
   path: string,
-  queryPairs: readonly string[],
+  queryPairs: ReadonlyArray<string>,
 ): Result<string, InvalidUrlError> {
   const trimmedBase = baseUrl.replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -654,24 +709,16 @@ export function buildUrl(
   if (!url.startsWith("/")) {
     try {
       new URL(url);
-    } catch (cause) {
+    } catch (error) {
       return Result.err(
         new InvalidUrlError({
           message: `invalid request URL: ${url}`,
-          cause,
+          cause: error,
         }),
       );
     }
   }
   return Result.ok(url);
-}
-
-/** Formats a scalar parameter value as its wire string representation. */
-export function formatParamValue(value: unknown): string {
-  if (value instanceof Date) {
-    return value.toISOString();
-  }
-  return String(value);
 }
 "#;
 
@@ -690,7 +737,7 @@ export function encodeParamValue<T>(
       }),
     );
   }
-  return Result.ok(formatParamValue(encoded.data));
+  return Result.ok(String(encoded.data));
 }
 
 /** Encodes a JSON request body via a Zod v4 codec/schema. */
@@ -714,10 +761,7 @@ export function encodeJsonBody<T>(
 const RUNTIME_DECODE_HELPERS: &str = r#"
 /** Converts a ResponseParts body to raw bytes. */
 export function responseBodyBytes(body: Uint8Array | string): Uint8Array {
-  if (body instanceof Uint8Array) {
-    return body;
-  }
-  return new TextEncoder().encode(body);
+  return typeof body === "string" ? new TextEncoder().encode(body) : body;
 }
 
 /** Parses a JSON response body and decodes it through a Zod v4 schema/codec. */
@@ -732,14 +776,14 @@ export function decodeJsonBody<T>(
   let raw: unknown;
   try {
     raw = JSON.parse(text);
-  } catch (cause) {
+  } catch (error) {
     return Result.err(
       new InvalidJsonError({
-        message: cause instanceof Error ? cause.message : "invalid JSON response body",
+        message: error instanceof Error ? error.message : "invalid JSON response body",
         status: response.status,
         headers: response.headers,
         body: text,
-        cause,
+        cause: error,
       }),
     );
   }
@@ -760,6 +804,16 @@ export function decodeJsonBody<T>(
 "#;
 
 const RUNTIME_PROJECTION_DECODER: &str = r#"
+/** Returns whether a parsed JSON value is an object (not `null` or an array). */
+function isJsonObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Returns the descriptor of an own property of a parsed JSON object; `undefined` when it is absent or `value` is not an object. */
+function ownJsonField(value: unknown, key: string): PropertyDescriptor | undefined {
+  return isJsonObject(value) ? Object.getOwnPropertyDescriptor(value, key) : undefined;
+}
+
 /** Projects a JSON response envelope (`x-satay.output`) before Zod decoding. */
 export function decodeProjectedJsonBody<T>(
   response: ResponseParts,
@@ -776,18 +830,18 @@ export function decodeProjectedJsonBody<T>(
   let raw: unknown;
   try {
     raw = JSON.parse(text);
-  } catch (cause) {
+  } catch (error) {
     return Result.err(
       new InvalidJsonError({
-        message: cause instanceof Error ? cause.message : "invalid JSON response body",
+        message: error instanceof Error ? error.message : "invalid JSON response body",
         status: response.status,
         headers: response.headers,
         body: text,
-        cause,
+        cause: error,
       }),
     );
   }
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+  if (!isJsonObject(raw)) {
     return Result.err(
       new ProjectionError({
         message: `expected JSON object envelope to unwrap field '${unwrapField}'`,
@@ -797,14 +851,8 @@ export function decodeProjectedJsonBody<T>(
       }),
     );
   }
-  const record = raw as Record<string, unknown>;
-  let projected: unknown = Object.prototype.hasOwnProperty.call(record, unwrapField)
-    ? record[unwrapField]
-    : unwrapRequired
-      ? undefined
-      : null;
-
-  if (projected === undefined) {
+  const unwrapped = ownJsonField(raw, unwrapField);
+  if (unwrapped === undefined && unwrapRequired) {
     return Result.err(
       new ProjectionError({
         message: `missing required response envelope field '${unwrapField}'`,
@@ -814,6 +862,7 @@ export function decodeProjectedJsonBody<T>(
       }),
     );
   }
+  let projected: unknown = unwrapped === undefined ? null : unwrapped.value;
 
   if (mapField !== undefined && projected !== null) {
     if (!Array.isArray(projected)) {
@@ -826,9 +875,10 @@ export function decodeProjectedJsonBody<T>(
         }),
       );
     }
-    const mapped: unknown[] = [];
-    for (const item of projected) {
-      if (item === null || typeof item !== "object" || Array.isArray(item)) {
+    const items: ReadonlyArray<unknown> = projected;
+    const mapped: Array<unknown> = [];
+    for (const item of items) {
+      if (!isJsonObject(item)) {
         return Result.err(
           new ProjectionError({
             message: `expected object array item to map field '${mapField}'`,
@@ -838,9 +888,10 @@ export function decodeProjectedJsonBody<T>(
           }),
         );
       }
-      const itemRecord = item as Record<string, unknown>;
-      if (Object.prototype.hasOwnProperty.call(itemRecord, mapField)) {
-        mapped.push(itemRecord[mapField]);
+      const field = ownJsonField(item, mapField);
+      if (field !== undefined) {
+        const fieldValue: unknown = field.value;
+        mapped.push(fieldValue);
       } else if (mapRequired) {
         return Result.err(
           new ProjectionError({
@@ -917,7 +968,7 @@ export async function send<TResponse>(
   }
 
   const { method, url, headers: actionHeaders, body } = reqResult.value;
-  const headers: Record<string, string> = { ...actionHeaders };
+  const headers = { ...actionHeaders };
   if (options.headers !== undefined) {
     for (const [key, value] of Object.entries(options.headers)) {
       setHeader(headers, key, value);
@@ -937,11 +988,11 @@ export async function send<TResponse>(
     response = await (options.fetch
       ? options.fetch(url, init)
       : globalThis.fetch(url, init));
-  } catch (cause) {
+  } catch (error) {
     return Result.err(
       new TransportError({
-        message: cause instanceof Error ? cause.message : "network request failed",
-        cause,
+        message: error instanceof Error ? error.message : "network request failed",
+        cause: error,
       }),
     );
   }
@@ -954,11 +1005,11 @@ export async function send<TResponse>(
   let responseBody: Uint8Array;
   try {
     responseBody = new Uint8Array(await response.arrayBuffer());
-  } catch (cause) {
+  } catch (error) {
     return Result.err(
       new TransportError({
-        message: cause instanceof Error ? cause.message : "failed to read response body",
-        cause,
+        message: error instanceof Error ? error.message : "failed to read response body",
+        cause: error,
       }),
     );
   }
@@ -986,7 +1037,7 @@ export function createSender(defaults: SendOptions = {}) {
       merged.signal = signal;
     }
     if (defaults.headers !== undefined || overrides.headers !== undefined) {
-      const headers: Record<string, string> = { ...defaults.headers };
+      const headers = { ...defaults.headers };
       if (overrides.headers !== undefined) {
         for (const [key, value] of Object.entries(overrides.headers)) {
           setHeader(headers, key, value);

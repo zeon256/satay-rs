@@ -208,10 +208,6 @@ fn collect_runtime_value_imports(op: &Operation) -> Vec<&'static str> {
         .parameters
         .iter()
         .any(|p| param_uses_schema_encode(&p.ty));
-    let has_plain_param = op
-        .parameters
-        .iter()
-        .any(|p| !param_uses_schema_encode(&p.ty) || p.default.is_some());
     let has_body = op.request_body.is_some();
     let has_plain_json_response = op
         .responses
@@ -230,9 +226,6 @@ fn collect_runtime_value_imports(op: &Operation) -> Vec<&'static str> {
     }
     if has_header_param || has_body {
         rt_values.push("setHeader");
-    }
-    if has_plain_param {
-        rt_values.push("formatParamValue");
     }
     if has_encoded_param {
         rt_values.push("encodeParamValue");
@@ -331,7 +324,7 @@ fn render_encode_function(
     out.push_str(&render_jsdoc(op.description.as_deref()));
     let _ = writeln!(
         out,
-        "export function {encode_fn_name}(baseUrl: string{input_sig}, authHeaders?: Record<string, string>, authQuery?: readonly string[]): Result<RequestParts, RequestError> {{"
+        "export function {encode_fn_name}(baseUrl: string{input_sig}, authHeaders?: Record<string, string>, authQuery?: ReadonlyArray<string>): Result<RequestParts, RequestError> {{"
     );
 
     // Path construction
@@ -341,7 +334,7 @@ fn render_encode_function(
     let _ = writeln!(out, "  const path = {path_expr};");
 
     // Query pairs
-    out.push_str("  const queryPairs: string[] = authQuery ? [...authQuery] : [];\n");
+    out.push_str("  const queryPairs = [...(authQuery ?? [])];\n");
     for param in op
         .parameters
         .iter()
@@ -351,9 +344,7 @@ fn render_encode_function(
     }
 
     // Headers
-    out.push_str(
-        "  const headers: Record<string, string> = authHeaders ? { ...authHeaders } : {};\n",
-    );
+    out.push_str("  const headers = { ...authHeaders };\n");
     for param in op
         .parameters
         .iter()
@@ -367,7 +358,7 @@ fn render_encode_function(
     }
 
     out.push_str("  const urlResult = buildUrl(baseUrl, path, queryPairs);\n");
-    out.push_str("  if (urlResult.isErr()) return urlResult;\n");
+    out.push_str("  if (urlResult.isErr()) {\n    return urlResult;\n  }\n");
 
     let method_lit = ts_string(http_method_upper(op.method));
 
@@ -381,7 +372,7 @@ fn render_encode_function(
                 out,
                 "  const bodyResult = {encode_json_fn}({schema_expr}, {body_read});"
             );
-            out.push_str("  if (bodyResult.isErr()) return bodyResult;\n");
+            out.push_str("  if (bodyResult.isErr()) {\n    return bodyResult;\n  }\n");
             let _ = writeln!(
                 out,
                 "  if (!Object.keys(headers).some((k) => k.toLowerCase() === \"content-type\")) {{\n    setHeader(headers, \"content-type\", {media_lit});\n  }}"
@@ -396,7 +387,7 @@ fn render_encode_function(
                 out,
                 "    const bodyResult = {encode_json_fn}({schema_expr}, {body_read});"
             );
-            out.push_str("    if (bodyResult.isErr()) return bodyResult;\n");
+            out.push_str("    if (bodyResult.isErr()) {\n      return bodyResult;\n    }\n");
             let _ = writeln!(
                 out,
                 "    if (!Object.keys(headers).some((k) => k.toLowerCase() === \"content-type\")) {{\n      setHeader(headers, \"content-type\", {media_lit});\n    }}"
@@ -450,11 +441,11 @@ fn render_path_expression(
                     let var = format!("__pathParam{idx}");
                     let _ = writeln!(
                         preamble,
-                        "  const {var} = {encode_param_fn}({schema_expr}, {read});\n  if ({var}.isErr()) return {var};"
+                        "  const {var} = {encode_param_fn}({schema_expr}, {read});\n  if ({var}.isErr()) {{\n    return {var};\n  }}"
                     );
                     parts.push(format!("{encode_path_fn}({var}.value)"));
                 } else {
-                    parts.push(format!("{encode_path_fn}(formatParamValue({read}))"));
+                    parts.push(format!("{encode_path_fn}(String({read}))"));
                 }
             }
         }
@@ -476,10 +467,10 @@ fn render_query_param_encoding(
             let item_stmt = if param_item_needs_schema_encode(item) {
                 let schema_expr = render_zod_expr_for_operation(item, helpers);
                 format!(
-                    "const __encoded = {encode_param_fn}({schema_expr}, item);\n    if (__encoded.isErr()) return __encoded;\n    appendQueryPair(queryPairs, {wire}, __encoded.value);"
+                    "const __encoded = {encode_param_fn}({schema_expr}, item);\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    appendQueryPair(queryPairs, {wire}, __encoded.value);"
                 )
             } else {
-                format!("appendQueryPair(queryPairs, {wire}, formatParamValue(item));")
+                format!("appendQueryPair(queryPairs, {wire}, String(item));")
             };
             if param.required {
                 format!("  for (const item of {read}) {{\n    {item_stmt}\n  }}\n")
@@ -493,30 +484,28 @@ fn render_query_param_encoding(
             let schema_expr = render_zod_expr_for_operation(other, helpers);
             if param.required {
                 format!(
-                    "  {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) return __encoded;\n    appendQueryPair(queryPairs, {wire}, __encoded.value);\n  }}\n"
+                    "  {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    appendQueryPair(queryPairs, {wire}, __encoded.value);\n  }}\n"
                 )
             } else if let Some(default) = &param.default {
-                let def_lit = render_default_literal(default);
+                let def_wire = render_default_wire(default);
                 format!(
-                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) return __encoded;\n    appendQueryPair(queryPairs, {wire}, __encoded.value);\n  }} else {{\n    appendQueryPair(queryPairs, {wire}, formatParamValue({def_lit}));\n  }}\n"
+                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    appendQueryPair(queryPairs, {wire}, __encoded.value);\n  }} else {{\n    appendQueryPair(queryPairs, {wire}, {def_wire});\n  }}\n"
                 )
             } else {
                 format!(
-                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) return __encoded;\n    appendQueryPair(queryPairs, {wire}, __encoded.value);\n  }}\n"
+                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    appendQueryPair(queryPairs, {wire}, __encoded.value);\n  }}\n"
                 )
             }
         }
         _ => {
             if param.required {
-                format!("  appendQueryPair(queryPairs, {wire}, formatParamValue({read}));\n")
+                format!("  appendQueryPair(queryPairs, {wire}, String({read}));\n")
             } else if let Some(default) = &param.default {
                 let def_lit = render_default_literal(default);
-                format!(
-                    "  appendQueryPair(queryPairs, {wire}, formatParamValue({read} ?? {def_lit}));\n"
-                )
+                format!("  appendQueryPair(queryPairs, {wire}, String({read} ?? {def_lit}));\n")
             } else {
                 format!(
-                    "  if ({read} !== undefined) {{\n    appendQueryPair(queryPairs, {wire}, formatParamValue({read}));\n  }}\n"
+                    "  if ({read} !== undefined) {{\n    appendQueryPair(queryPairs, {wire}, String({read}));\n  }}\n"
                 )
             }
         }
@@ -537,10 +526,10 @@ fn render_header_param_encoding(
             let body = if param_item_needs_schema_encode(item) {
                 let schema_expr = render_zod_expr_for_operation(item, helpers);
                 format!(
-                    "const __parts: string[] = [];\n    for (const item of {read}) {{\n      const __encoded = {encode_param_fn}({schema_expr}, item);\n      if (__encoded.isErr()) return __encoded;\n      __parts.push(__encoded.value);\n    }}\n    setHeader(headers, {wire}, __parts.join(\",\"));"
+                    "const __parts: Array<string> = [];\n    for (const item of {read}) {{\n      const __encoded = {encode_param_fn}({schema_expr}, item);\n      if (__encoded.isErr()) {{\n        return __encoded;\n      }}\n      __parts.push(__encoded.value);\n    }}\n    setHeader(headers, {wire}, __parts.join(\",\"));"
                 )
             } else {
-                format!("setHeader(headers, {wire}, {read}.map(formatParamValue).join(\",\"));")
+                format!("setHeader(headers, {wire}, {read}.map(String).join(\",\"));")
             };
             if param.required {
                 format!("  {{\n    {body}\n  }}\n")
@@ -552,28 +541,28 @@ fn render_header_param_encoding(
             let schema_expr = render_zod_expr_for_operation(other, helpers);
             if param.required {
                 format!(
-                    "  {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) return __encoded;\n    setHeader(headers, {wire}, __encoded.value);\n  }}\n"
+                    "  {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    setHeader(headers, {wire}, __encoded.value);\n  }}\n"
                 )
             } else if let Some(default) = &param.default {
-                let def_lit = render_default_literal(default);
+                let def_wire = render_default_wire(default);
                 format!(
-                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) return __encoded;\n    setHeader(headers, {wire}, __encoded.value);\n  }} else {{\n    setHeader(headers, {wire}, formatParamValue({def_lit}));\n  }}\n"
+                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    setHeader(headers, {wire}, __encoded.value);\n  }} else {{\n    setHeader(headers, {wire}, {def_wire});\n  }}\n"
                 )
             } else {
                 format!(
-                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) return __encoded;\n    setHeader(headers, {wire}, __encoded.value);\n  }}\n"
+                    "  if ({read} !== undefined) {{\n    const __encoded = {encode_param_fn}({schema_expr}, {read});\n    if (__encoded.isErr()) {{\n      return __encoded;\n    }}\n    setHeader(headers, {wire}, __encoded.value);\n  }}\n"
                 )
             }
         }
         _ => {
             if param.required {
-                format!("  setHeader(headers, {wire}, formatParamValue({read}));\n")
+                format!("  setHeader(headers, {wire}, String({read}));\n")
             } else if let Some(default) = &param.default {
                 let def_lit = render_default_literal(default);
-                format!("  setHeader(headers, {wire}, formatParamValue({read} ?? {def_lit}));\n")
+                format!("  setHeader(headers, {wire}, String({read} ?? {def_lit}));\n")
             } else {
                 format!(
-                    "  if ({read} !== undefined) {{\n    setHeader(headers, {wire}, formatParamValue({read}));\n  }}\n"
+                    "  if ({read} !== undefined) {{\n    setHeader(headers, {wire}, String({read}));\n  }}\n"
                 )
             }
         }
@@ -608,6 +597,15 @@ fn render_default_literal(default: &ParameterDefault) -> String {
         ParameterDefault::String(s) => ts_string(s),
         ParameterDefault::Number(n) => n.to_string(),
         ParameterDefault::Bool(b) => b.to_string(),
+    }
+}
+
+/// Renders a parameter default as a wire-string expression.
+fn render_default_wire(default: &ParameterDefault) -> String {
+    match default {
+        ParameterDefault::String(s) => ts_string(s),
+        ParameterDefault::Number(n) => format!("String({n})"),
+        ParameterDefault::Bool(b) => ts_string(&b.to_string()),
     }
 }
 
@@ -693,12 +691,12 @@ fn render_decode_branch_body(
             None => String::new(),
         };
         format!(
-            "      const decoded = decodeProjectedJsonBody(response, {schema_expr}, {unwrap_lit}, {}{map_arg});\n      if (decoded.isErr()) return decoded;\n      return Result.ok({{ {status_fields}, body: decoded.value }});\n",
+            "      const decoded = decodeProjectedJsonBody(response, {schema_expr}, {unwrap_lit}, {}{map_arg});\n      if (decoded.isErr()) {{\n        return decoded;\n      }}\n      return Result.ok({{ {status_fields}, body: decoded.value }});\n",
             proj.unwrap_required
         )
     } else {
         format!(
-            "      const decoded = decodeJsonBody(response, {schema_expr});\n      if (decoded.isErr()) return decoded;\n      return Result.ok({{ {status_fields}, body: decoded.value }});\n"
+            "      const decoded = decodeJsonBody(response, {schema_expr});\n      if (decoded.isErr()) {{\n        return decoded;\n      }}\n      return Result.ok({{ {status_fields}, body: decoded.value }});\n"
         )
     }
 }
@@ -720,7 +718,7 @@ fn render_action_class(op: &Operation) -> String {
         let _ = writeln!(out, "  readonly #input: {input_name};");
     }
     out.push_str("  readonly #authHeaders: Record<string, string> | undefined;\n");
-    out.push_str("  readonly #authQuery: readonly string[] | undefined;\n\n");
+    out.push_str("  readonly #authQuery: ReadonlyArray<string> | undefined;\n\n");
 
     if has_in {
         let input_param = if has_required_input(op) {
@@ -730,7 +728,7 @@ fn render_action_class(op: &Operation) -> String {
         };
         let _ = writeln!(
             out,
-            "  constructor(baseUrl: string, {input_param}, authHeaders?: Record<string, string>, authQuery?: readonly string[]) {{"
+            "  constructor(baseUrl: string, {input_param}, authHeaders?: Record<string, string>, authQuery?: ReadonlyArray<string>) {{"
         );
         out.push_str("    this.#baseUrl = baseUrl;\n");
         out.push_str("    this.#input = input;\n");
@@ -743,7 +741,7 @@ fn render_action_class(op: &Operation) -> String {
         );
     } else {
         out.push_str(
-            "  constructor(baseUrl: string, authHeaders?: Record<string, string>, authQuery?: readonly string[]) {\n",
+            "  constructor(baseUrl: string, authHeaders?: Record<string, string>, authQuery?: ReadonlyArray<string>) {\n",
         );
         out.push_str("    this.#baseUrl = baseUrl;\n");
         out.push_str("    this.#authHeaders = authHeaders;\n");
