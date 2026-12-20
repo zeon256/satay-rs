@@ -52,9 +52,9 @@ jobs:
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-15
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
           - target: x86_64-pc-windows-msvc
             os: windows-2022
           - target: aarch64-pc-windows-msvc
@@ -98,3 +98,39 @@ jobs:
           tar: all
           zip: windows
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  verify-assets:
+    name: Verify release assets
+    needs: upload-assets
+    if: >-
+      always() &&
+      (github.event_name == 'workflow_dispatch' ||
+      startsWith(github.event.release.tag_name, 'satay-cli-v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - name: Check every target has an asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGETS: >-
+            x86_64-unknown-linux-gnu
+            aarch64-unknown-linux-gnu
+            x86_64-unknown-linux-musl
+            aarch64-unknown-linux-musl
+            x86_64-apple-darwin
+            aarch64-apple-darwin
+            x86_64-pc-windows-msvc
+            aarch64-pc-windows-msvc
+        run: |
+          assets="$(gh release view "${RELEASE_TAG}" --json assets --jq '.assets[].name')"
+          missing=0
+          for target in ${TARGETS}; do
+            if ! grep -qF -- "-${target}." <<<"${assets}"; then
+              echo "::error::release ${RELEASE_TAG} has no asset for ${target}"
+              missing=1
+            fi
+          done
+          exit "${missing}"
