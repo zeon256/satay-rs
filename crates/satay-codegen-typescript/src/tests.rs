@@ -1527,3 +1527,237 @@ paths:
         "expected out-of-range status 9xx to be rejected"
     );
 }
+
+#[test]
+fn bearer_oauth2_and_openid_connect_send_authorization_bearer() {
+    let spec = r#"
+openapi: 3.1.0
+info: { title: repro, version: 1.0.0 }
+servers:
+  - url: https://api.northflank.com
+security:
+  - bearer: []
+paths:
+  /v1/teams:
+    get:
+      operationId: listTeams
+      responses:
+        "204": { description: ok }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: Bearer
+      bearerFormat: JWT
+      description: Northflank API token.
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.example.test/token
+          scopes: {}
+    oidc:
+      type: openIdConnect
+      openIdConnectUrl: https://auth.example.test/.well-known/openid-configuration
+"#;
+
+    let files = generate_from_yaml(spec);
+    let api_ts = find_file(&files, "api.ts");
+    for name in ["bearer", "oauth", "oidc"] {
+        assert!(
+            api_ts.contains(&format!("{name}?: string | undefined;")),
+            "missing `{name}` option:\n{api_ts}"
+        );
+        assert!(
+            api_ts.contains(&format!(
+                "setHeader(headers, \"Authorization\", `Bearer ${{this.#{name}}}`);"
+            )),
+            "`{name}` must send an Authorization bearer header:\n{api_ts}"
+        );
+    }
+    for expected in [
+        "import { setHeader } from \"./runtime\";",
+        "withBearer(value: string | undefined): Api",
+        "Northflank API token.",
+        "pass the raw token without the `Bearer ` prefix. Token format: JWT.",
+        "The client does not run OAuth 2.0 flows",
+        "The client does not run OpenID Connect discovery or login",
+    ] {
+        assert!(api_ts.contains(expected), "missing {expected:?}:\n{api_ts}");
+    }
+}
+
+#[test]
+fn cookie_api_keys_join_into_one_cookie_header() {
+    let spec = r#"
+openapi: 3.1.0
+info: { title: cookies, version: 1.0.0 }
+servers:
+  - url: https://api.example.test
+security:
+  - session: []
+    prefs: []
+paths:
+  /me:
+    get:
+      operationId: getMe
+      responses:
+        "204": { description: ok }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: SESSION_ID }
+    key: { type: apiKey, in: header, name: X-Key }
+    prefs: { type: apiKey, in: cookie, name: prefs }
+"#;
+
+    let files = generate_from_yaml(spec);
+    let api_ts = find_file(&files, "api.ts");
+    for expected in [
+        "session?: string | undefined;",
+        "prefs?: string | undefined;",
+        "withSession(value: string | undefined): Api",
+        "cookies.push(\"SESSION_ID=\" + this.#session);",
+        "cookies.push(\"prefs=\" + this.#prefs);",
+        "setHeader(headers, \"X-Key\", this.#key);",
+        "setHeader(headers, \"Cookie\", cookies.join(\"; \"));",
+        "Sent verbatim as the `SESSION_ID` cookie in the `Cookie` header.",
+        "Browsers drop script-set `Cookie` headers",
+    ] {
+        assert!(api_ts.contains(expected), "missing {expected:?}:\n{api_ts}");
+    }
+    // Cookies are combined after all other credential headers are written.
+    let joined = api_ts.find("cookies.join").expect("cookie join");
+    assert!(
+        api_ts.find("cookies.push(\"prefs=\"").expect("prefs push") < joined,
+        "api.ts:\n{api_ts}"
+    );
+}
+
+#[test]
+fn rejects_operations_whose_security_cannot_be_sent() {
+    fn spec(root_security: &str, operation_extra: &str) -> String {
+        format!(
+            r#"
+openapi: 3.1.0
+info: {{ title: auth, version: 1.0.0 }}
+servers:
+  - url: https://api.example.test
+security: {root_security}
+paths:
+  /v1/teams:
+    get:
+      operationId: listTeams
+{operation_extra}
+      responses:
+        "204": {{ description: ok }}
+components:
+  securitySchemes:
+    key: {{ type: apiKey, in: header, name: X-Key }}
+    authKey: {{ type: apiKey, in: header, name: authorization }}
+    cookieHeader: {{ type: apiKey, in: header, name: Cookie }}
+    basic: {{ type: http, scheme: basic }}
+    bearer: {{ type: http, scheme: bearer }}
+    oauth: {{ type: oauth2, flows: {{ clientCredentials: {{ tokenUrl: https://auth.example.test/token, scopes: {{}} }} }} }}
+    session: {{ type: apiKey, in: cookie, name: session }}
+    session2: {{ type: apiKey, in: cookie, name: session }}
+    prefs: {{ type: apiKey, in: cookie, name: prefs }}
+    cert: {{ type: mutualTLS }}
+"#
+        )
+    }
+    fn generate_err(yaml: &str) -> String {
+        let api = satay_codegen::normalize(yaml).expect("normalize spec");
+        generate(&api, GenerateOptions::default())
+            .expect_err("expected unsendable security to be rejected")
+            .to_string()
+    }
+    const SUPPORTED: &str =
+        "supported: apiKey (header, query, cookie), http (scheme: bearer), oauth2, openIdConnect";
+    const INHERITED: &str =
+        "security (inherited by paths./v1/teams.get) has invalid operation definition";
+
+    for (security, reason) in [
+        (
+            "[{basic: []}]",
+            format!("security scheme `basic` (type: http, scheme: basic) is not supported; {SUPPORTED}"),
+        ),
+        (
+            "[{cert: []}]",
+            format!("security scheme `cert` (type: mutualTLS) is not supported; {SUPPORTED}"),
+        ),
+        (
+            "[{missing: []}]",
+            format!("security scheme `missing` (not declared in components.securitySchemes) is not supported; {SUPPORTED}"),
+        ),
+        // AND with a supported scheme is still unsatisfiable.
+        (
+            "[{key: [], basic: []}]",
+            format!("security scheme `basic` (type: http, scheme: basic) is not supported; {SUPPORTED}"),
+        ),
+        // Every OR alternative unsatisfiable: the first one is reported.
+        (
+            "[{cert: []}, {basic: []}]",
+            format!("security scheme `cert` (type: mutualTLS) is not supported; {SUPPORTED}"),
+        ),
+        // Required together but writing the same header (case-insensitive) or cookie.
+        (
+            "[{authKey: [], bearer: []}]",
+            "security schemes `authKey` and `bearer` are required together but both set the `authorization` header".to_owned(),
+        ),
+        (
+            "[{bearer: [], oauth: []}]",
+            "security schemes `bearer` and `oauth` are required together but both set the `Authorization` header".to_owned(),
+        ),
+        (
+            "[{session: [], session2: []}]",
+            "security schemes `session` and `session2` are required together but both set the `session` cookie".to_owned(),
+        ),
+        (
+            "[{cookieHeader: [], session: []}]",
+            "security schemes `cookieHeader` and `session` are required together but both set the `Cookie` header".to_owned(),
+        ),
+    ] {
+        assert_eq!(
+            generate_err(&spec(security, "")),
+            format!("{INHERITED}: {reason}"),
+            "security: {security}"
+        );
+    }
+
+    // Operation-level security overrides the root list and is reported at the operation.
+    assert_eq!(
+        generate_err(&spec("[]", "      security: [{basic: []}]")),
+        format!(
+            "paths./v1/teams.get.security has invalid operation definition: security scheme `basic` (type: http, scheme: basic) is not supported; {SUPPORTED}"
+        )
+    );
+
+    for (security, operation_extra) in [
+        // Unreferenced unsupported schemes are ignored.
+        ("[]", ""),
+        ("[{key: []}]", ""),
+        ("[{session: []}]", ""),
+        ("[{oauth: []}]", ""),
+        // Different headers and distinct cookies combine.
+        ("[{key: [], bearer: []}]", ""),
+        ("[{session: [], prefs: []}]", ""),
+        // A satisfiable OR alternative satisfies the requirement.
+        ("[{basic: []}, {key: []}]", ""),
+        ("[{basic: []}, {oauth: []}]", ""),
+        ("[{bearer: [], oauth: []}, {key: []}]", ""),
+        // An anonymous alternative makes authentication optional.
+        ("[{}]", ""),
+        ("[{basic: []}, {}]", ""),
+        // Operation-level overrides replace the root list.
+        ("[{basic: []}]", "      security: []"),
+        ("[{basic: []}]", "      security: [{key: []}]"),
+        // Skipped operations are not generated.
+        ("[{basic: []}]", "      x-satay: { skip: true }"),
+    ] {
+        let yaml = spec(security, operation_extra);
+        let api = satay_codegen::normalize(&yaml).expect("normalize spec");
+        if let Err(error) = generate(&api, GenerateOptions::default()) {
+            panic!("security {security} / {operation_extra:?} must generate: {error}");
+        }
+    }
+}

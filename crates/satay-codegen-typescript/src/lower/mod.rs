@@ -19,7 +19,7 @@ pub(crate) fn lower_model(api: &satay_ir::Api) -> Result<Api, Error> {
     let server_url = api.http().servers.first().map(|server| server.url.clone());
     let security_schemes = operation::lower_security_schemes(&api.http().security_schemes);
     let (operations, mut used_type_names) =
-        operation::lower_operations(api, &components, &mut schema_lowerer)?;
+        operation::lower_operations(api, &components, &security_schemes, &mut schema_lowerer)?;
     let groups = operation::lower_groups(
         &api.http().tags,
         &security_schemes,

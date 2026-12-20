@@ -1,11 +1,12 @@
 //! HTTP operation, parameter, response, security, and tag group lowering.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use satay_ir::{
     ApiKeyLocation as IrApiKeyLocation, HttpMethod, Parameter as IrParameter, ParameterLocation,
-    ResponseStatus as IrResponseStatus, SecurityScheme, SecuritySchemeKind, Tag,
+    ResponseStatus as IrResponseStatus, SecurityRequirement, SecurityScheme as IrSecurityScheme,
+    SecuritySchemeKind, Tag,
 };
 use serde_json::Value;
 
@@ -16,16 +17,22 @@ use crate::ident::{
 };
 use crate::lower::schema::SchemaLowerer;
 use crate::model::{
-    ApiGroup, ApiKeyLocation, ApiKeySecurityScheme, Component, GroupOperation, Operation,
-    Parameter, ParameterDefault, PathSegment, RequestBody, ResponseCase, ResponseProjection,
-    ResponseStatus, TsType,
+    ApiGroup, BearerSource, Component, CredentialTransport, GroupOperation, Operation, Parameter,
+    ParameterDefault, PathSegment, RequestBody, ResponseCase, ResponseProjection, ResponseStatus,
+    SecurityScheme, TsType,
 };
 
 const RESERVED_MODULE_NAMES: &[&str] =
     &["api", "fetch", "index", "models", "operations", "runtime"];
 
-/// Lowers supported API-key security schemes (header and query).
-pub(crate) fn lower_security_schemes(schemes: &[SecurityScheme]) -> Vec<ApiKeySecurityScheme> {
+/// Security scheme kinds the generated client can attach, listed in errors.
+const SUPPORTED_SECURITY_SCHEMES: &str =
+    "apiKey (header, query, cookie), http (scheme: bearer), oauth2, openIdConnect";
+
+/// Lowers the security schemes the generated client can attach: header, query,
+/// and cookie API keys, and bearer tokens (`http` bearer, `oauth2`,
+/// `openIdConnect`).
+pub(crate) fn lower_security_schemes(schemes: &[IrSecurityScheme]) -> Vec<SecurityScheme> {
     let mut used_fields = BTreeSet::from([
         "baseUrl".to_owned(),
         "authHeaders".to_owned(),
@@ -36,30 +43,187 @@ pub(crate) fn lower_security_schemes(schemes: &[SecurityScheme]) -> Vec<ApiKeySe
     let mut used_setters = BTreeSet::from(["withBaseUrl".to_owned(), "constructor".to_owned()]);
     let mut result = vec![];
     for scheme in schemes {
-        let SecuritySchemeKind::ApiKey {
-            wire_name,
-            location,
-        } = &scheme.kind
-        else {
-            continue;
-        };
-        let location = match location {
-            IrApiKeyLocation::Header => ApiKeyLocation::Header,
-            IrApiKeyLocation::Query => ApiKeyLocation::Query,
-            IrApiKeyLocation::Cookie | IrApiKeyLocation::Unsupported(_) => continue,
+        let transport = match &scheme.kind {
+            SecuritySchemeKind::ApiKey {
+                wire_name,
+                location: IrApiKeyLocation::Header,
+            } => CredentialTransport::Header(wire_name.clone()),
+            SecuritySchemeKind::ApiKey {
+                wire_name,
+                location: IrApiKeyLocation::Query,
+            } => CredentialTransport::Query(wire_name.clone()),
+            SecuritySchemeKind::ApiKey {
+                wire_name,
+                location: IrApiKeyLocation::Cookie,
+            } => CredentialTransport::Cookie(wire_name.clone()),
+            // RFC 7235: auth-scheme names are case-insensitive.
+            SecuritySchemeKind::Http {
+                scheme,
+                bearer_format,
+            } if scheme.eq_ignore_ascii_case("bearer") => CredentialTransport::Bearer {
+                source: BearerSource::Http,
+                format: bearer_format.clone(),
+            },
+            // RFC 6750: OAuth 2.0 / OIDC access tokens travel as bearer tokens.
+            SecuritySchemeKind::OAuth2 { .. } => CredentialTransport::Bearer {
+                source: BearerSource::OAuth2,
+                format: None,
+            },
+            SecuritySchemeKind::OpenIdConnect { .. } => CredentialTransport::Bearer {
+                source: BearerSource::OpenIdConnect,
+                format: None,
+            },
+            SecuritySchemeKind::ApiKey {
+                location: IrApiKeyLocation::Unsupported(_),
+                ..
+            }
+            | SecuritySchemeKind::Http { .. }
+            | SecuritySchemeKind::MutualTls => continue,
         };
         let ts_name = unique_ident(value_ident(&scheme.name), &mut used_fields);
         let setter_name = unique_ident(format!("with{}", type_ident(&ts_name)), &mut used_setters);
-        result.push(ApiKeySecurityScheme {
+        result.push(SecurityScheme {
             scheme_name: scheme.name.clone(),
             ts_name,
             setter_name,
-            wire_name: wire_name.clone(),
-            location,
+            transport,
             description: scheme.description.clone(),
         });
     }
     result
+}
+
+/// Why one security requirement alternative cannot be satisfied.
+enum UnsatisfiableAlternative<'a> {
+    /// The scheme is not lowered to a credential option.
+    Unsupported(&'a str),
+    /// Two required schemes write the same header or cookie, so one would
+    /// silently overwrite the other.
+    Conflict {
+        first: &'a str,
+        second: &'a str,
+        target: String,
+    },
+}
+
+/// Rejects an operation whose effective security has no alternative the
+/// generated client can satisfy: every scheme must be lowered, and no two
+/// schemes may write the same header or cookie. Missing credential support
+/// thus fails generation instead of surfacing at runtime as an
+/// unauthenticated request. An empty requirement list or an anonymous
+/// alternative passes. The error reports the first alternative's failure.
+fn validate_operation_security(
+    requirements: &[SecurityRequirement],
+    inherited: bool,
+    declared: &[IrSecurityScheme],
+    lowered: &BTreeMap<&str, &CredentialTransport>,
+    operation_context: &str,
+) -> Result<(), ValidationError> {
+    let mut first_failure = None;
+    for alternative in requirements {
+        match check_security_alternative(alternative, lowered) {
+            Ok(()) => return Ok(()),
+            Err(failure) => {
+                first_failure.get_or_insert(failure);
+            }
+        }
+    }
+    let Some(failure) = first_failure else {
+        return Ok(());
+    };
+    let reason = match failure {
+        UnsatisfiableAlternative::Unsupported(name) => {
+            let shape = declared
+                .iter()
+                .find(|scheme| scheme.name == name)
+                .map_or_else(
+                    || "not declared in components.securitySchemes".to_owned(),
+                    |scheme| describe_security_scheme_kind(&scheme.kind),
+                );
+            format!(
+                "security scheme `{name}` ({shape}) is not supported; supported: {SUPPORTED_SECURITY_SCHEMES}"
+            )
+        }
+        UnsatisfiableAlternative::Conflict {
+            first,
+            second,
+            target,
+        } => format!(
+            "security schemes `{first}` and `{second}` are required together but both set {target}"
+        ),
+    };
+    let context = if inherited {
+        format!("security (inherited by {operation_context})")
+    } else {
+        format!("{operation_context}.security")
+    };
+    Err(ValidationError::InvalidOperation { context, reason })
+}
+
+fn check_security_alternative<'a>(
+    alternative: &'a SecurityRequirement,
+    lowered: &BTreeMap<&str, &CredentialTransport>,
+) -> Result<(), UnsatisfiableAlternative<'a>> {
+    // (header name, claiming scheme); header names compare case-insensitively.
+    let mut headers = Vec::<(&str, &str)>::new();
+    // (cookie name, claiming scheme); cookie names compare case-sensitively.
+    let mut cookies = Vec::<(&str, &str)>::new();
+    for required in &alternative.schemes {
+        let name = required.scheme.as_str();
+        let Some(transport) = lowered.get(name) else {
+            return Err(UnsatisfiableAlternative::Unsupported(name));
+        };
+        let header = match transport {
+            CredentialTransport::Header(header) => header.as_str(),
+            CredentialTransport::Bearer { .. } => "Authorization",
+            CredentialTransport::Cookie(cookie) => {
+                if let Some(&(_, first)) = cookies.iter().find(|(claimed, _)| claimed == cookie) {
+                    return Err(UnsatisfiableAlternative::Conflict {
+                        first,
+                        second: name,
+                        target: format!("the `{cookie}` cookie"),
+                    });
+                }
+                cookies.push((cookie, name));
+                // Cookie schemes share one `Cookie` header; only the first claims it.
+                if cookies.len() > 1 {
+                    continue;
+                }
+                "Cookie"
+            }
+            CredentialTransport::Query(_) => continue,
+        };
+        if let Some(&(claimed, first)) = headers
+            .iter()
+            .find(|(claimed, _)| claimed.eq_ignore_ascii_case(header))
+        {
+            return Err(UnsatisfiableAlternative::Conflict {
+                first,
+                second: name,
+                target: format!("the `{claimed}` header"),
+            });
+        }
+        headers.push((header, name));
+    }
+    Ok(())
+}
+
+fn describe_security_scheme_kind(kind: &SecuritySchemeKind) -> String {
+    match kind {
+        SecuritySchemeKind::ApiKey { location, .. } => {
+            let location = match location {
+                IrApiKeyLocation::Query => "query",
+                IrApiKeyLocation::Header => "header",
+                IrApiKeyLocation::Cookie => "cookie",
+                IrApiKeyLocation::Unsupported(other) => other,
+            };
+            format!("type: apiKey, in: {location}")
+        }
+        SecuritySchemeKind::Http { scheme, .. } => format!("type: http, scheme: {scheme}"),
+        SecuritySchemeKind::OAuth2 { .. } => "type: oauth2".to_owned(),
+        SecuritySchemeKind::OpenIdConnect { .. } => "type: openIdConnect".to_owned(),
+        SecuritySchemeKind::MutualTls => "type: mutualTLS".to_owned(),
+    }
 }
 
 /// Lowers all non-skipped HTTP operations across all paths, returning the lowered
@@ -67,6 +231,7 @@ pub(crate) fn lower_security_schemes(schemes: &[SecurityScheme]) -> Vec<ApiKeySe
 pub(crate) fn lower_operations(
     api: &satay_ir::Api,
     components: &[Component],
+    security_schemes: &[SecurityScheme],
     schemas: &mut SchemaLowerer<'_>,
 ) -> Result<(Vec<Operation>, BTreeSet<String>), Error> {
     let mut used_fn_names_lower = RESERVED_MODULE_NAMES
@@ -85,6 +250,10 @@ pub(crate) fn lower_operations(
         })
         .collect::<BTreeSet<String>>();
     let mut operations = vec![];
+    let lowered_security = security_schemes
+        .iter()
+        .map(|scheme| (scheme.scheme_name.as_str(), &scheme.transport))
+        .collect::<BTreeMap<_, _>>();
 
     for path_item in &api.http().paths {
         for ir_op in &path_item.operations {
@@ -95,6 +264,13 @@ pub(crate) fn lower_operations(
             if let Some(diag) = &ir_op.responses_diagnostic {
                 return Err(Error::Frontend(diag.clone()));
             }
+            validate_operation_security(
+                ir_op.security.as_deref().unwrap_or(&api.http().security),
+                ir_op.security.is_none(),
+                &api.http().security_schemes,
+                &lowered_security,
+                &context,
+            )?;
 
             let raw_name = ir_op
                 .source_id
@@ -373,7 +549,7 @@ fn lower_response_body(
 /// Groups operations by `OpenAPI` tags in deterministic root-tag + encounter order.
 pub(crate) fn lower_groups(
     tags: &[Tag],
-    security_schemes: &[ApiKeySecurityScheme],
+    security_schemes: &[SecurityScheme],
     operations: &[Operation],
     used_type_names: &mut BTreeSet<String>,
 ) -> Vec<ApiGroup> {

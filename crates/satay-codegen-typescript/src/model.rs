@@ -9,28 +9,45 @@ use satay_ir::{
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Api {
     pub(crate) server_url: Option<String>,
-    pub(crate) security_schemes: Vec<ApiKeySecurityScheme>,
+    pub(crate) security_schemes: Vec<SecurityScheme>,
     pub(crate) components: Vec<Component>,
     pub(crate) groups: Vec<ApiGroup>,
     pub(crate) operations: Vec<Operation>,
 }
 
-/// An API-key security scheme exposed on the generated `Api` class.
+/// A credential option exposed on the generated `Api` class.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ApiKeySecurityScheme {
+pub(crate) struct SecurityScheme {
     pub(crate) scheme_name: String,
     pub(crate) ts_name: String,
     pub(crate) setter_name: String,
-    pub(crate) wire_name: String,
-    pub(crate) location: ApiKeyLocation,
+    pub(crate) transport: CredentialTransport,
     pub(crate) description: Option<String>,
 }
 
-/// Supported API-key transport locations.
+/// How the generated client attaches a credential value to every request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum CredentialTransport {
+    /// Raw value in the named header (`apiKey` in `header`).
+    Header(String),
+    /// Raw value as the named query pair (`apiKey` in `query`).
+    Query(String),
+    /// Raw value as the named cookie in the `Cookie` header (`apiKey` in `cookie`).
+    Cookie(String),
+    /// `Authorization: Bearer <value>`.
+    Bearer {
+        source: BearerSource,
+        /// Declared `bearerFormat` hint (`http` bearer only).
+        format: Option<String>,
+    },
+}
+
+/// Security scheme kind a bearer credential was lowered from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ApiKeyLocation {
-    Header,
-    Query,
+pub(crate) enum BearerSource {
+    Http,
+    OAuth2,
+    OpenIdConnect,
 }
 
 /// One top-level component emitted in `models.ts`.
