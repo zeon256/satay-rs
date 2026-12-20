@@ -29,6 +29,7 @@ Satay targets OpenAPI 3.1.x and a small, typed subset.
 - OpenAPI `1XX`–`5XX` wildcard response keys, decoded as range variants (`Informational`, `Success`, `Redirection`, `ClientError`, `ServerError`) carrying the concrete `http::StatusCode` plus the JSON body when one is declared; explicit status codes take precedence over the range covering them.
 - Generated `Api` action builders, behind the generated crate's `json` feature, for base URL, API-key auth, request construction, and response decoding without choosing a transport.
 - Header and query `apiKey` security schemes for generated action builders.
+- TypeScript backend: header, query, and cookie `apiKey`, `http` bearer, `oauth2`, and `openIdConnect` security schemes; operations whose required security cannot be sent fail generation. See the [TypeScript backend README](../crates/satay-codegen-typescript/README.md#authentication).
 - Percent-encoded path and query values.
 - Repeated query parameters for array query values.
 - Optional fields and optional request bodies.
@@ -54,7 +55,7 @@ These are known gaps rather than silent compatibility promises:
 
 - OpenAPI 3.0.x documents.
 - Remote or file `$ref`s.
-- Retries, non-API-key authentication, server variables, or automatic server selection beyond the first `servers` entry.
+- Retries, non-API-key authentication in the Rust backend, server variables, or automatic server selection beyond the first `servers` entry.
 - Cookie parameters.
 - `content` parameters; parameters must use `schema`.
 - Nullable required parameters and nullable path parameters. On optional query/header parameters, nullability (`anyOf`/`oneOf` with a `type: "null"` branch, or `type: [T, "null"]`) folds into optionality and renders `Option<T>`.
