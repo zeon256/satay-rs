@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0](https://github.com/zeon256/satay-rs/compare/satay-codegen-typescript-v0.18.1...satay-codegen-typescript-v0.19.0) - 2026-12-21
+
+### Added
+
+- *(codegen-typescript)* [**breaking**] generate code that passes strict lint presets
+- *(codegen-typescript)* [**breaking**] support bearer and cookie auth, reject unsendable security
+
 ## [0.18.1](https://github.com/zeon256/satay-rs/compare/satay-ir-v0.18.0...satay-ir-v0.18.1) - 2026-12-11
 
 ### Other
