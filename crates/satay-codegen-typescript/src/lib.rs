@@ -35,9 +35,38 @@ pub struct GeneratedFile {
     pub content: String,
 }
 
+/// File extension appended to generated relative import and export specifiers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportExtension {
+    /// Extensionless specifiers (`"./runtime"`), for bundlers and
+    /// `moduleResolution: "Bundler"`.
+    #[default]
+    None,
+    /// `.ts` specifiers (`"./runtime.ts"`), for Node type stripping, Deno, and Bun.
+    Ts,
+    /// `.js` specifiers (`"./runtime.js"`), for `moduleResolution: "NodeNext"`
+    /// with `tsc` emit.
+    Js,
+}
+
+impl ImportExtension {
+    /// Returns the suffix appended to relative module specifiers (`""`, `".ts"`, or `".js"`).
+    #[must_use]
+    pub const fn suffix(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Ts => ".ts",
+            Self::Js => ".js",
+        }
+    }
+}
+
 /// Options for single-directory TypeScript client code generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct GenerateOptions {}
+pub struct GenerateOptions {
+    /// Extension appended to generated relative import and export specifiers.
+    pub import_extension: ImportExtension,
+}
 
 /// Validates, lowers, and renders TypeScript client files from a semantic IR graph.
 ///

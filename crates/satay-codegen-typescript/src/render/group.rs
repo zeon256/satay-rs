@@ -2,29 +2,24 @@
 
 use std::fmt::Write;
 
+use crate::ImportExtension;
 use crate::model::{Api, ApiGroup};
 use crate::render::operation::{has_input, has_required_input};
-use crate::render::{render_jsdoc, ts_string};
+use crate::render::{relative_specifier, render_jsdoc};
 
 /// Renders one `groups/<group>.ts` module.
-pub(crate) fn render_group_file(api: &Api, group: &ApiGroup) -> String {
+pub(crate) fn render_group_file(api: &Api, group: &ApiGroup, ext: ImportExtension) -> String {
     let mut out = String::new();
 
     for group_op in &group.operations {
         let op = &api.operations[group_op.operation_index];
-        let import_path = format!("../operations/{}", op.fn_name);
-        let _ = writeln!(
-            out,
-            "import {{ {} }} from {};",
-            op.action_name,
-            ts_string(&import_path)
-        );
+        let import_path = relative_specifier(&format!("../operations/{}", op.fn_name), ext);
+        let _ = writeln!(out, "import {{ {} }} from {import_path};", op.action_name);
         if has_input(op) {
             let _ = writeln!(
                 out,
-                "import type {{ {} }} from {};",
-                op.input_name,
-                ts_string(&import_path)
+                "import type {{ {} }} from {import_path};",
+                op.input_name
             );
         }
     }

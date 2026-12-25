@@ -156,6 +156,89 @@ fn generate_typescript_split_default_and_custom_models_import() {
 }
 
 #[test]
+fn generate_typescript_import_extension() {
+    let temp = tempfile::tempdir().expect("create temp dir");
+    let spec = write_spec(temp.path());
+
+    let out = temp.path().join("single");
+    let output = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args(["generate", "typescript", "--import-extension", "ts"])
+        .arg("-i")
+        .arg(&spec)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .expect("run satay generate typescript --import-extension ts");
+    assert!(
+        output.status.success(),
+        "generate failed: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let idx = fs::read_to_string(out.join("index.ts")).expect("read index");
+    assert!(idx.contains("from \"./runtime.ts\""), "{idx}");
+    assert!(idx.contains("export * from \"./models.ts\""), "{idx}");
+
+    // Derived split models import targets the models entry file, not its directory.
+    let out = temp.path().join("split");
+    let output = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "typescript",
+            "--split",
+            "--import-extension",
+            "js",
+        ])
+        .arg("-i")
+        .arg(&spec)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .expect("run satay generate typescript --split --import-extension js");
+    assert!(
+        output.status.success(),
+        "split failed: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let op = fs::read_to_string(out.join("client/operations/getPet.ts")).expect("read op");
+    assert!(op.contains("from \"../../models/index.js\""), "{op}");
+    assert!(op.contains("from \"../runtime.js\""), "{op}");
+    let idx = fs::read_to_string(out.join("client/index.ts")).expect("read index");
+    assert!(idx.contains("from \"../models/index.js\""), "{idx}");
+
+    // An explicit models import gets no extension.
+    let out = temp.path().join("split-explicit");
+    let output = Command::new(env!("CARGO_BIN_EXE_satay"))
+        .args([
+            "generate",
+            "typescript",
+            "--split",
+            "--import-extension",
+            "ts",
+            "--models-import",
+            "../shared",
+        ])
+        .arg("-i")
+        .arg(&spec)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .expect("run satay generate typescript --split --models-import");
+    assert!(
+        output.status.success(),
+        "split with explicit models import failed: {}\n{}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let op = fs::read_to_string(out.join("client/operations/getPet.ts")).expect("read op");
+    assert!(op.contains("from \"../../shared\""), "{op}");
+    assert!(op.contains("from \"../runtime.ts\""), "{op}");
+    let idx = fs::read_to_string(out.join("client/index.ts")).expect("read index");
+    assert!(idx.contains("from \"../shared\""), "{idx}");
+}
+
+#[test]
 fn generate_typescript_split_rejects_overlapping_output_dirs() {
     let temp = tempfile::tempdir().expect("create temp dir");
     let spec = write_spec(temp.path());

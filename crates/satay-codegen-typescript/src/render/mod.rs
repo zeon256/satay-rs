@@ -20,7 +20,7 @@ use crate::model::Api;
 use crate::render::operation::param_uses_schema_encode;
 use crate::render::runtime::ClientRuntimeFeatures;
 use crate::split::{SplitOptions, SplitOutput};
-use crate::{GENERATED_HEADER, GenerateOptions, GeneratedFile};
+use crate::{GENERATED_HEADER, GenerateOptions, GeneratedFile, ImportExtension};
 
 fn runtime_features(api: &Api) -> ClientRuntimeFeatures {
     let has_projections = api
@@ -41,10 +41,8 @@ fn runtime_features(api: &Api) -> ClientRuntimeFeatures {
 }
 
 /// Renders all TypeScript files into a single directory layout.
-pub(crate) fn render_api(
-    api: &Api,
-    _options: GenerateOptions,
-) -> Result<Vec<GeneratedFile>, Error> {
+pub(crate) fn render_api(api: &Api, options: GenerateOptions) -> Result<Vec<GeneratedFile>, Error> {
+    let ext = options.import_extension;
     let mut files = vec![];
     let has_models = !api.components.is_empty();
     let features = runtime_features(api);
@@ -63,17 +61,17 @@ pub(crate) fn render_api(
 
     files.push(GeneratedFile {
         path: "fetch.ts".to_owned(),
-        content: format_ts(&runtime::render_fetch_adapter())?,
+        content: format_ts(&runtime::render_fetch_adapter(ext))?,
     });
 
-    let models_import = if has_models { Some("../models") } else { None };
+    let models_import = has_models.then(|| format!("../models{}", ext.suffix()));
     for op in &api.operations {
         files.push(GeneratedFile {
             path: format!("operations/{}.ts", op.fn_name),
             content: format_ts(&operation::render_operation_file(
                 op,
-                models_import,
-                "../runtime",
+                models_import.as_deref(),
+                ext,
             ))?,
         });
     }
@@ -81,18 +79,24 @@ pub(crate) fn render_api(
     for grp in &api.groups {
         files.push(GeneratedFile {
             path: format!("groups/{}.ts", grp.ts_name),
-            content: format_ts(&group::render_group_file(api, grp))?,
+            content: format_ts(&group::render_group_file(api, grp, ext))?,
         });
     }
 
     files.push(GeneratedFile {
         path: "api.ts".to_owned(),
-        content: format_ts(&api::render_api_file(api))?,
+        content: format_ts(&api::render_api_file(api, ext))?,
     });
 
+    let index_models_import = has_models.then(|| format!("./models{}", ext.suffix()));
     files.push(GeneratedFile {
         path: "index.ts".to_owned(),
-        content: format_ts(&render_root_index(api, features, has_models, None))?,
+        content: format_ts(&render_root_index(
+            api,
+            features,
+            index_models_import.as_deref(),
+            ext,
+        ))?,
     });
 
     Ok(files)
@@ -100,6 +104,7 @@ pub(crate) fn render_api(
 
 /// Renders separate models and client directories.
 pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> Result<SplitOutput, Error> {
+    let ext = options.import_extension;
     let features = runtime_features(api);
     let models = vec![GeneratedFile {
         path: "index.ts".to_owned(),
@@ -113,7 +118,7 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> Result<SplitOut
     });
     client.push(GeneratedFile {
         path: "fetch.ts".to_owned(),
-        content: format_ts(&runtime::render_fetch_adapter())?,
+        content: format_ts(&runtime::render_fetch_adapter(ext))?,
     });
 
     let op_models_import = if api.components.is_empty() {
@@ -133,7 +138,7 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> Result<SplitOut
             content: format_ts(&operation::render_operation_file(
                 op,
                 op_models_import.as_deref(),
-                "../runtime",
+                ext,
             ))?,
         });
     }
@@ -141,13 +146,13 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> Result<SplitOut
     for grp in &api.groups {
         client.push(GeneratedFile {
             path: format!("groups/{}.ts", grp.ts_name),
-            content: format_ts(&group::render_group_file(api, grp))?,
+            content: format_ts(&group::render_group_file(api, grp, ext))?,
         });
     }
 
     client.push(GeneratedFile {
         path: "api.ts".to_owned(),
-        content: format_ts(&api::render_api_file(api))?,
+        content: format_ts(&api::render_api_file(api, ext))?,
     });
 
     client.push(GeneratedFile {
@@ -155,19 +160,20 @@ pub(crate) fn render_split(api: &Api, options: &SplitOptions) -> Result<SplitOut
         content: format_ts(&render_root_index(
             api,
             features,
-            !api.components.is_empty(),
-            Some(&options.models_import),
+            (!api.components.is_empty()).then_some(options.models_import.as_str()),
+            ext,
         ))?,
     });
 
     Ok(SplitOutput { models, client })
 }
 
+/// Renders the client root `index.ts`; `models_import` is written verbatim.
 fn render_root_index(
     api: &Api,
     features: ClientRuntimeFeatures,
-    has_models: bool,
-    split_models_import: Option<&str>,
+    models_import: Option<&str>,
+    ext: ImportExtension,
 ) -> String {
     let mut out = String::new();
 
@@ -180,19 +186,16 @@ fn render_root_index(
         rt_values.push("ProjectionError");
     }
     rt_values.sort_unstable();
+    let runtime = relative_specifier("./runtime", ext);
+    let _ = writeln!(out, "export {{ {} }} from {runtime};", rt_values.join(", "));
     let _ = writeln!(
         out,
-        "export {{ {} }} from \"./runtime\";",
-        rt_values.join(", ")
-    );
-    out.push_str(
-        "export type { Action, ActionOkBody, ActionResponse, HttpMethod, RequestError, RequestParts, ResponseDecodeError, ResponseParts } from \"./runtime\";\n",
+        "export type {{ Action, ActionOkBody, ActionResponse, HttpMethod, RequestError, RequestParts, ResponseDecodeError, ResponseParts }} from {runtime};",
     );
 
-    out.push_str("export * from \"./fetch\";\n");
-    out.push_str("export * from \"./api\";\n");
-    if has_models {
-        let import_path = split_models_import.unwrap_or("./models");
+    let _ = writeln!(out, "export * from {};", relative_specifier("./fetch", ext));
+    let _ = writeln!(out, "export * from {};", relative_specifier("./api", ext));
+    if let Some(import_path) = models_import {
         let _ = writeln!(out, "export * from {};", ts_string(import_path));
     }
     for grp in &api.groups {
@@ -200,7 +203,7 @@ fn render_root_index(
             out,
             "export {{ {} }} from {};",
             grp.class_name,
-            ts_string(&format!("./groups/{}", grp.ts_name))
+            relative_specifier(&format!("./groups/{}", grp.ts_name), ext)
         );
     }
     for op in &api.operations {
@@ -209,7 +212,7 @@ fn render_root_index(
             op_types.push(op.input_name.clone());
         }
         op_types.sort();
-        let path = ts_string(&format!("./operations/{}", op.fn_name));
+        let path = relative_specifier(&format!("./operations/{}", op.fn_name), ext);
         let _ = writeln!(out, "export {{ {} }} from {path};", op.action_name);
         let _ = writeln!(
             out,
@@ -251,6 +254,12 @@ pub(crate) fn format_ts(raw: &str) -> Result<String, Error> {
     let printed = literals::normalize_literals(printed);
 
     Ok(format!("{GENERATED_HEADER}\n{printed}"))
+}
+
+/// Formats a relative module specifier with the configured extension as a
+/// TypeScript string literal.
+pub(crate) fn relative_specifier(path: &str, ext: ImportExtension) -> String {
+    ts_string(&format!("{path}{}", ext.suffix()))
 }
 
 /// Escapes a Rust string as a double-quoted TypeScript string literal.

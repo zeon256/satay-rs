@@ -3,14 +3,15 @@
 use std::borrow::Cow;
 use std::fmt::Write;
 
+use crate::ImportExtension;
 use crate::model::{Api, BearerSource, CredentialTransport, SecurityScheme};
-use crate::render::{render_jsdoc, ts_prop_key, ts_string};
+use crate::render::{relative_specifier, render_jsdoc, ts_prop_key, ts_string};
 
 /// Renders `api.ts`.
-pub(crate) fn render_api_file(api: &Api) -> String {
+pub(crate) fn render_api_file(api: &Api, ext: ImportExtension) -> String {
     let mut out = String::new();
 
-    render_api_imports(api, &mut out);
+    render_api_imports(api, ext, &mut out);
     out.push('\n');
 
     if let Some(url) = &api.server_url {
@@ -88,7 +89,7 @@ fn stores_base_url(api: &Api) -> bool {
     !api.groups.is_empty() || !api.security_schemes.is_empty()
 }
 
-fn render_api_imports(api: &Api, out: &mut String) {
+fn render_api_imports(api: &Api, ext: ImportExtension, out: &mut String) {
     // Credentials are only encoded into cached auth headers/query when group getters use them.
     let has_groups = !api.groups.is_empty();
     let has_header_auth = has_groups
@@ -116,8 +117,9 @@ fn render_api_imports(api: &Api, out: &mut String) {
     if !rt_imports.is_empty() {
         let _ = writeln!(
             out,
-            "import {{ {} }} from \"./runtime\";",
-            rt_imports.join(", ")
+            "import {{ {} }} from {};",
+            rt_imports.join(", "),
+            relative_specifier("./runtime", ext)
         );
     }
 
@@ -126,7 +128,7 @@ fn render_api_imports(api: &Api, out: &mut String) {
             out,
             "import {{ {} }} from {};",
             group.class_name,
-            ts_string(&format!("./groups/{}", group.ts_name))
+            relative_specifier(&format!("./groups/{}", group.ts_name), ext)
         );
     }
 }
