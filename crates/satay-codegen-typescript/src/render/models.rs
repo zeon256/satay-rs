@@ -103,7 +103,7 @@ fn render_ts_type_inner(ty: &TsType, optional_undefined: bool) -> String {
             | ParsedStringKind::NaiveDatetime
             | ParsedStringKind::OffsetDatetime
             | ParsedStringKind::UnixTime => "Date".to_owned(),
-            ParsedStringKind::Time => "string".to_owned(),
+            ParsedStringKind::Time | ParsedStringKind::Url(_) => "string".to_owned(),
             ParsedStringKind::Coordinates { target_ts_name, .. } => target_ts_name.clone(),
         },
         TsType::ParsedInteger(kind) => match kind {
@@ -436,7 +436,12 @@ fn render_field_zod(
     allow_lazy: bool,
     helpers: &mut ModelHelperFlags,
 ) -> String {
-    let base = render_zod_expr(&field.ty, emitted, allow_lazy, helpers);
+    let ty = match (&field.decoding, &field.ty) {
+        // `__noneIf` maps `null` itself and needs an inner schema with string input.
+        (FieldDecodePolicy::SentinelAsNull(_), TsType::Nullable(inner)) => inner.as_ref(),
+        (_, ty) => ty,
+    };
+    let base = render_zod_expr(ty, emitted, allow_lazy, helpers);
     let with_policy = match &field.decoding {
         FieldDecodePolicy::PropagateError => base,
         FieldDecodePolicy::ErrorAsNull => {
@@ -666,7 +671,7 @@ fn render_zod_expr(
     helpers: &mut ModelHelperFlags,
 ) -> String {
     match ty {
-        TsType::String(c) => render_string_zod(c),
+        TsType::String(c) => render_string_zod("z.string()", c),
         TsType::StringConst(s) => format!("z.literal({})", ts_string(s)),
         TsType::Integer(c) => render_numeric_zod("z.number().int()", c),
         TsType::Number(c) => render_numeric_zod("z.number()", c),
@@ -728,8 +733,8 @@ fn render_zod_expr(
     }
 }
 
-fn render_string_zod(c: &StringConstraints) -> String {
-    let mut expr = String::from("z.string()");
+fn render_string_zod(base: &str, c: &StringConstraints) -> String {
+    let mut expr = base.to_owned();
     if let Some(min) = c.min_length {
         let _ = write!(expr, ".min({min})");
     }
@@ -827,6 +832,7 @@ fn render_parsed_string_zod(
             "__isoOffsetDatetimeToDate".to_owned()
         }
         ParsedStringKind::Time => "z.iso.time()".to_owned(),
+        ParsedStringKind::Url(c) => render_string_zod("z.url()", c),
         ParsedStringKind::UnixTime => {
             helpers.enable(ModelHelper::StringToInt);
             helpers.enable(ModelHelper::UnixTimeString);
@@ -975,7 +981,7 @@ fn object_has_wire_transform(obj: &ObjectModel, transformed: &BTreeSet<String>) 
 
 fn ts_type_has_wire_transform(ty: &TsType, transformed: &BTreeSet<String>) -> bool {
     match ty {
-        TsType::ParsedString(ParsedStringKind::Time) => false,
+        TsType::ParsedString(ParsedStringKind::Time | ParsedStringKind::Url(_)) => false,
         TsType::ParsedString(_)
         | TsType::ParsedInteger(_)
         | TsType::Range(_)

@@ -18,8 +18,8 @@ use crate::ident::{
 use crate::lower::schema::SchemaLowerer;
 use crate::model::{
     ApiGroup, BearerSource, Component, CredentialTransport, GroupOperation, Operation, Parameter,
-    ParameterDefault, PathSegment, RequestBody, ResponseCase, ResponseProjection, ResponseStatus,
-    SecurityScheme, TsType,
+    ParameterDefault, ParsedStringKind, PathSegment, RequestBody, ResponseCase, ResponseProjection,
+    ResponseStatus, SecurityScheme, TsType,
 };
 
 const RESERVED_MODULE_NAMES: &[&str] =
@@ -781,7 +781,11 @@ fn lower_parameter_default(
     match (value, ty) {
         (
             Value::String(s),
-            TsType::String(_) | TsType::StringConst(_) | TsType::InlineEnum(_) | TsType::Named(_),
+            TsType::String(_)
+            | TsType::StringConst(_)
+            | TsType::InlineEnum(_)
+            | TsType::ParsedString(ParsedStringKind::Url(_))
+            | TsType::Named(_),
         ) => Ok(Some(ParameterDefault::String(s.clone()))),
         (Value::Number(n), TsType::Integer(_) | TsType::Number(_) | TsType::Named(_)) => {
             let num = n
@@ -859,6 +863,7 @@ fn is_supported_param_scalar(ty: &TsType) -> bool {
                     | TsType::Number(_)
                     | TsType::Boolean
                     | TsType::InlineEnum(_)
+                    | TsType::ParsedString(ParsedStringKind::Url(_))
             )
         }),
         TsType::Null

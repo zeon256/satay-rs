@@ -177,8 +177,7 @@ impl NormalizeContext<'_, '_> {
             if !(matches!(
                 string,
                 StringInterpretation::Scalar(_) | StringInterpretation::Coordinates(_)
-            ) || (self.recover
-                && schema_type == Some(OasSchemaType::String)
+            ) || (schema_type == Some(OasSchemaType::String)
                 && schema.format.as_deref() == Some("uri")))
             {
                 return Err(ValidationError::SatayNoneIfRequiresParsedString {

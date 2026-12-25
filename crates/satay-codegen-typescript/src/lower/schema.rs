@@ -291,6 +291,9 @@ impl<'a> SchemaLowerer<'a> {
                     return Ok(TsType::ParsedString(ParsedStringKind::UnixTime));
                 }
                 let constraints = validate_string_constraints(&string.constraints, context)?;
+                if schema.annotations.format.as_deref() == Some("uri") {
+                    return Ok(TsType::ParsedString(ParsedStringKind::Url(constraints)));
+                }
                 Ok(TsType::String(constraints))
             }
             StringInterpretation::Scalar(scalar) => {

@@ -182,6 +182,8 @@ pub(crate) enum ParsedStringKind {
     OffsetDatetime,
     Time,
     UnixTime,
+    /// `format: uri`; validated on both sides, but the domain value stays a `string`.
+    Url(StringConstraints),
     Coordinates {
         target_ts_name: String,
         wire_fields: [String; 2],
