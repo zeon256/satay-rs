@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0](https://github.com/zeon256/satay-rs/compare/satay-codegen-v0.19.0...satay-codegen-v0.20.0) - 2026-12-25
+
+### Fixed
+
+- *(codegen-typescript)* validate `format: uri` strings with `z.url()`
+
 ## [0.19.0](https://github.com/zeon256/satay-rs/compare/satay-codegen-typescript-v0.18.1...satay-codegen-typescript-v0.19.0) - 2026-12-21
 
 ### Added
