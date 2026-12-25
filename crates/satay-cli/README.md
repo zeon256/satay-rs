@@ -26,6 +26,10 @@ Use `--split` on TypeScript to emit separate `models` and `client` directories (
 satay generate typescript --input openapi.yaml --output packages --split --oxfmt
 ```
 
+Relative imports are extensionless by default (`"./runtime"`), which suits bundlers and `moduleResolution: "Bundler"`. Use `--import-extension ts` for Node type stripping, Deno, and Bun (`"./runtime.ts"`; type-checking with `tsc` requires `allowImportingTsExtensions`), or `--import-extension js` for `moduleResolution: "NodeNext"` with `tsc` emit (`"./runtime.js"`).
+
+With `--split`, `--import-extension` also makes the default models import name the entry file (`"../models/index.ts"`). No extension is added to an explicit `--models-import`; for Node, pass a package name or a file, not a directory.
+
 Use `--rustfmt` to format generated files with `rustfmt`. Set the `RUSTFMT` environment variable to use a custom `rustfmt` executable, matching `cargo fmt` (falls back to `rustfmt` on `PATH` when unset or empty).
 
 Use `--lib` to emit `lib.rs` instead of `mod.rs` at the output root.

@@ -5,12 +5,13 @@ use std::fmt::Write;
 
 use satay_ir::{HttpMethod, ParameterLocation};
 
+use crate::ImportExtension;
 use crate::model::{
     Operation, Parameter, ParameterDefault, PathSegment, ResponseCase, ResponseStatus, TsType,
 };
 use crate::render::models::{collect_named_refs, render_ts_type, render_zod_expr_for_operation};
 use crate::render::runtime::{ModelHelperFlags, render_model_runtime_helpers};
-use crate::render::{render_jsdoc, ts_prop_access, ts_prop_key, ts_string};
+use crate::render::{relative_specifier, render_jsdoc, ts_prop_access, ts_prop_key, ts_string};
 
 /// Returns whether an operation takes any input (parameters or request body).
 pub(crate) fn has_input(op: &Operation) -> bool {
@@ -26,7 +27,7 @@ pub(crate) fn has_required_input(op: &Operation) -> bool {
 pub(crate) fn render_operation_file(
     op: &Operation,
     models_import: Option<&str>,
-    runtime_import: &str,
+    ext: ImportExtension,
 ) -> String {
     let encode_fn_name = format!("encode{}", op.type_prefix);
     let (named_types, named_schemas, mut needs_zod) = collect_operation_refs(op);
@@ -64,7 +65,7 @@ pub(crate) fn render_operation_file(
         op,
         &encode_fn_name,
         needs_zod,
-        runtime_import,
+        ext,
         models_import,
         &named_schemas,
         &named_types,
@@ -118,7 +119,7 @@ fn render_operation_imports(
     op: &Operation,
     encode_fn_name: &str,
     needs_zod: bool,
-    runtime_import: &str,
+    ext: ImportExtension,
     models_import: Option<&str>,
     named_schemas: &BTreeSet<String>,
     named_types: &BTreeSet<String>,
@@ -150,17 +151,16 @@ fn render_operation_imports(
         })
         .collect::<Vec<String>>();
 
+    let runtime = relative_specifier("../runtime", ext);
     let _ = writeln!(
         out,
-        "import {{ {} }} from {};",
-        rt_import_items.join(", "),
-        ts_string(runtime_import)
+        "import {{ {} }} from {runtime};",
+        rt_import_items.join(", ")
     );
     let _ = writeln!(
         out,
-        "import type {{ {} }} from {};",
-        rt_types.join(", "),
-        ts_string(runtime_import)
+        "import type {{ {} }} from {runtime};",
+        rt_types.join(", ")
     );
 
     if let Some(import_path) = models_import {

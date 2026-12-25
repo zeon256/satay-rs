@@ -9,7 +9,8 @@ use satay_ir::{
 };
 
 use crate::{
-    GENERATED_HEADER, GenerateOptions, GeneratedFile, SplitOptions, generate, generate_split,
+    GENERATED_HEADER, GenerateOptions, GeneratedFile, ImportExtension, SplitOptions, generate,
+    generate_split,
 };
 
 fn generate_from_yaml(yaml: &str) -> Vec<GeneratedFile> {
@@ -1759,6 +1760,58 @@ components:
         let api = satay_codegen::normalize(&yaml).expect("normalize spec");
         if let Err(error) = generate(&api, GenerateOptions::default()) {
             panic!("security {security} / {operation_extra:?} must generate: {error}");
+        }
+    }
+}
+
+#[test]
+fn import_extension_applies_to_every_relative_specifier() {
+    let spec = r##"
+openapi: 3.1.0
+info: { title: ext, version: 1.0.0 }
+servers:
+  - url: https://api.example.test
+security:
+  - key: []
+components:
+  securitySchemes:
+    key:
+      type: apiKey
+      in: header
+      name: X-Key
+  schemas:
+    Pet:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer }
+paths:
+  /pets/{id}:
+    get:
+      operationId: getPet
+      tags: [Pets]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pet" }
+"##;
+    let api = satay_codegen::normalize(spec).expect("normalize");
+
+    for import_extension in [ImportExtension::Ts, ImportExtension::Js] {
+        let files = generate(&api, GenerateOptions { import_extension }).expect("generate");
+        let mut split_options = SplitOptions::new("@acme/models").unwrap();
+        split_options.import_extension = import_extension;
+        let split = generate_split(&api, &split_options).expect("generate split");
+
+        let ending = format!("{}\";", import_extension.suffix());
+        for file in files.iter().chain(&split.client) {
+            for line in file.content.lines().filter(|l| l.contains(" from \".")) {
+                assert!(line.ends_with(&ending), "`{}`: {line}", file.path);
+            }
         }
     }
 }

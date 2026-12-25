@@ -1,13 +1,19 @@
 //! Options and output for split TypeScript models and client generation.
 
-use crate::GeneratedFile;
+use crate::{GeneratedFile, ImportExtension};
 
 /// Options for generating separate TypeScript models and client directories.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SplitOptions {
     /// Module specifier used by the generated client to import models
     /// (for example, `"@acme/petstore-models"` or `"../models"`).
+    ///
+    /// [`Self::import_extension`] is not added to it. Node does not resolve
+    /// directory imports, so name the file there (`"../models/index.ts"`).
     pub models_import: String,
+    /// Extension appended to generated relative import and export specifiers
+    /// within the client output.
+    pub import_extension: ImportExtension,
 }
 
 impl SplitOptions {
@@ -22,7 +28,10 @@ impl SplitOptions {
         if models_import.trim().is_empty() {
             return Err(SplitOptionsError::EmptyModelsImport);
         }
-        Ok(Self { models_import })
+        Ok(Self {
+            models_import,
+            import_extension: ImportExtension::None,
+        })
     }
 }
 

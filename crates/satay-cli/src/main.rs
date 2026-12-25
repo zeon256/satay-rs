@@ -11,7 +11,7 @@ use argh::FromArgs;
 use satay_codegen::{GENERATED_HEADER, GeneratedFile, RootModule, SplitOptions, SplitOptionsError};
 use satay_codegen_typescript::{
     GENERATED_HEADER as TS_GENERATED_HEADER, GenerateOptions as TsGenerateOptions,
-    GeneratedFile as TsGeneratedFile, SplitOptions as TsSplitOptions,
+    GeneratedFile as TsGeneratedFile, ImportExtension, SplitOptions as TsSplitOptions,
     SplitOptionsError as TsSplitOptionsError,
 };
 use tracing::{error, info, instrument, warn};
@@ -160,9 +160,19 @@ struct GenerateTypeScriptCommand {
 
     /// module specifier used by the `--split` client to import models
     /// (defaults to the relative path from `--client-output` to
-    /// `--models-output`).
+    /// `--models-output`, plus `/index.<ext>` with `--import-extension`).
     #[argh(option)]
     models_import: Option<String>,
+
+    /// extension appended to relative import specifiers: `none` (default,
+    /// for bundlers), `ts` (Node type stripping, Deno, Bun), or `js`
+    /// (`NodeNext` with `tsc` emit); not added to `--models-import`.
+    #[argh(
+        option,
+        default = "ImportExtension::None",
+        from_str_fn(parse_import_extension)
+    )]
+    import_extension: ImportExtension,
 
     /// run oxfmt on generated TypeScript files (honors the `OXFMT` environment
     /// variable).
@@ -638,7 +648,12 @@ fn generate_typescript(command: &GenerateTypeScriptCommand) -> Result<(), Error>
     let spec = read_spec(&command.input)?;
     info!("generating TypeScript client code");
     let api = satay_codegen::normalize(&spec)?;
-    let files = satay_codegen_typescript::generate(&api, TsGenerateOptions::default())?;
+    let files = satay_codegen_typescript::generate(
+        &api,
+        TsGenerateOptions {
+            import_extension: command.import_extension,
+        },
+    )?;
     let written = write_ts_sources(output, &files)?;
     if command.prune {
         prune(output, &written, "ts", TS_GENERATED_HEADER)?;
@@ -718,13 +733,20 @@ fn generate_typescript_split(command: &GenerateTypeScriptCommand) -> Result<(), 
         specifier.clone()
     } else {
         let rel = relative_cargo_path(&norm_client, &norm_models)?;
-        if !rel.starts_with('.') && !Path::new(&rel).is_absolute() {
+        let mut rel = if !rel.starts_with('.') && !Path::new(&rel).is_absolute() {
             format!("./{rel}")
         } else {
             rel
+        };
+        // Node ESM does not resolve directory imports, so name the entry file.
+        if command.import_extension != ImportExtension::None {
+            rel.push_str("/index");
+            rel.push_str(command.import_extension.suffix());
         }
+        rel
     };
-    let split_options = TsSplitOptions::new(models_import)?;
+    let mut split_options = TsSplitOptions::new(models_import)?;
+    split_options.import_extension = command.import_extension;
 
     let spec = read_spec(&command.input)?;
     info!("generating split TypeScript models and client");
@@ -742,6 +764,17 @@ fn generate_typescript_split(command: &GenerateTypeScriptCommand) -> Result<(), 
     }
     info!("done");
     Ok(())
+}
+
+fn parse_import_extension(value: &str) -> Result<ImportExtension, String> {
+    match value {
+        "none" => Ok(ImportExtension::None),
+        "ts" => Ok(ImportExtension::Ts),
+        "js" => Ok(ImportExtension::Js),
+        _ => Err(format!(
+            "invalid import extension `{value}`; expected `none`, `ts`, or `js`"
+        )),
+    }
 }
 
 fn read_spec(input: &Path) -> Result<String, Error> {

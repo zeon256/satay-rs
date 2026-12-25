@@ -1,5 +1,8 @@
 //! Inline TypeScript runtime helpers for models (Zod v4 codecs), clients (`better-result`), and Fetch.
 
+use crate::ImportExtension;
+use crate::render::relative_specifier;
+
 /// Individual inline Zod v4 codec helpers that may be emitted in `models.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
@@ -548,8 +551,14 @@ pub(crate) fn render_client_runtime(features: ClientRuntimeFeatures) -> String {
 }
 
 /// Renders the default Web Platform `fetch` transport adapter (`fetch.ts`).
-pub(crate) fn render_fetch_adapter() -> String {
-    FETCH_ADAPTER_SOURCE.to_owned()
+pub(crate) fn render_fetch_adapter(ext: ImportExtension) -> String {
+    let runtime = relative_specifier("./runtime", ext);
+    format!(
+        "import {{ Result, TaggedError }} from \"better-result\";
+import {{ setHeader }} from {runtime};
+import type {{ Action, RequestError, ResponseDecodeError }} from {runtime};
+{FETCH_ADAPTER_BODY}"
+    )
 }
 
 const RUNTIME_HEADER: &str = r#"import { Result, TaggedError } from "better-result";
@@ -924,14 +933,7 @@ export function decodeProjectedJsonBody<T>(
 }
 "#;
 
-const FETCH_ADAPTER_SOURCE: &str = r#"import { Result, TaggedError } from "better-result";
-import { setHeader } from "./runtime";
-import type {
-  Action,
-  RequestError,
-  ResponseDecodeError,
-} from "./runtime";
-
+const FETCH_ADAPTER_BODY: &str = r#"
 /** Minimal Fetch API signature accepted by {@link send}. */
 export type FetchLike = (
   input: string | URL | Request,
