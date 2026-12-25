@@ -366,7 +366,7 @@ Mappings may be declared directly on an inline struct property or on a reusable 
 
 ## `none-if`
 
-Use `x-satay.none-if` on a struct property with a string-backed `parse-as` when the API uses one or more sentinel strings for an unavailable value:
+Use `x-satay.none-if` on a struct property with a string-backed `parse-as`, or with `format: uri`, when the API uses one or more sentinel strings for an unavailable value:
 
 ```yaml
 wbgt:
@@ -382,7 +382,7 @@ A field with `none-if` generates `Option<T>`. Required, non-null fields still re
 
 On serialization, `Some(T)` uses the configured string parser. An optional `None` field is omitted. A required `None` field serializes as the first configured sentinel, so multiple accepted sentinel spellings canonicalize to the first list entry.
 
-`none-if` is supported on inline struct properties using the `serde_string` parsers. It is not supported on parameters, `$ref` siblings, integer-backed `bool`, `integer-range`, `number-range`, or union payloads. It cannot be combined with `treat-error-as-none`, because that extension intentionally hides every inner deserialization error while `none-if` preserves errors for unconfigured values.
+`none-if` is supported on inline struct properties using the `serde_string` parsers, including `format: uri` strings. It is not supported on parameters, `$ref` siblings, integer-backed `bool`, `integer-range`, `number-range`, or union payloads. It cannot be combined with `treat-error-as-none`, because that extension intentionally hides every inner deserialization error while `none-if` preserves errors for unconfigured values.
 
 ## `integer-type`
 

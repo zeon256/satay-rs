@@ -145,6 +145,28 @@ components:
           type: string
           x-satay:
             parse-as: time
+        source_url:
+          type: string
+          format: uri
+        short_url:
+          type: [string, "null"]
+          format: uri
+          maxLength: 64
+        sentinel_url:
+          type: string
+          format: uri
+          x-satay:
+            none-if: ["", "-"]
+        nullable_sentinel_url:
+          type: [string, "null"]
+          format: uri
+          x-satay:
+            none-if: [""]
+        lenient_url:
+          type: string
+          format: uri
+          x-satay:
+            treat-error-as-none: true
         epoch:
           type: integer
           format: unixtime
@@ -369,6 +391,7 @@ components:
       properties:
         link:
           type: string
+          format: uri
     Problem:
       type: object
       properties:
@@ -454,6 +477,29 @@ paths:
           schema:
             type: integer
             default: 20
+        - name: callback
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uri
+            default: https://default.example.test/callback
+        - name: mirrors
+          in: query
+          required: false
+          schema:
+            type: array
+            items:
+              type: string
+              format: uri
+        - name: source
+          in: query
+          required: false
+          schema:
+            anyOf:
+              - type: integer
+              - type: string
+                format: uri
         - name: verbose
           in: query
           required: false

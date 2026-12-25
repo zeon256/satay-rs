@@ -709,6 +709,177 @@ paths:
 }
 
 #[test]
+fn uri_format_strings_validate_as_urls() {
+    let spec = r##"
+openapi: 3.1.0
+info:
+  title: URLs
+  version: 1.0.0
+components:
+  schemas:
+    Link:
+      type: string
+      format: uri
+    Image:
+      type: object
+      required: [link, sizes]
+      properties:
+        link:
+          type: string
+          format: uri
+        nullable_link:
+          type: [string, "null"]
+          format: uri
+        short_link:
+          type: string
+          format: uri
+          minLength: 10
+          maxLength: 64
+          pattern: "^https:"
+        sentinel_link:
+          type: string
+          format: uri
+          x-satay:
+            none-if: ["", "-"]
+        nullable_sentinel:
+          type: [string, "null"]
+          format: uri
+          x-satay:
+            none-if: [""]
+        relative:
+          type: string
+          format: uri-reference
+        sizes:
+          type: array
+          items:
+            type: string
+            format: uri
+    Envelope:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: array
+          items:
+            $ref: "#/components/schemas/Image"
+paths:
+  /links/{target}:
+    get:
+      operationId: listLinks
+      x-satay:
+        output:
+          unwrap-field: value
+          map-field: link
+      parameters:
+        - name: target
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uri
+        - name: callback
+          in: query
+          schema:
+            type: string
+            format: uri
+            default: https://default.test/cb
+        - name: mirrors
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+              format: uri
+        - name: source
+          in: query
+          schema:
+            anyOf:
+              - type: integer
+              - type: string
+                format: uri
+        - name: X-Origin
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uri
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Envelope"
+  /resolve:
+    post:
+      operationId: resolveLink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+                format: uri
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: string
+                format: uri
+"##;
+    let files = generate_from_yaml(spec);
+    let models = find_file(&files, "models.ts");
+    for expected in [
+        "export const LinkSchema = /*#__PURE__*/ z.url();",
+        "link: z.url(),",
+        "nullable_link: z.url().nullable().optional(),",
+        "z.url().min(10).max(64).regex(",
+        "sentinel_link: __noneIf([\"\", \"-\"], z.url()).optional(),",
+        "nullable_sentinel: __noneIf([\"\"], z.url()).optional(),",
+        "relative: z.string().optional(),",
+        "sizes: z.array(z.url())",
+        "link: string;",
+    ] {
+        assert!(
+            models.contains(expected),
+            "missing `{expected}` in:\n{models}"
+        );
+    }
+    assert!(
+        !models.contains("LinkWire"),
+        "URLs keep their wire type:\n{models}"
+    );
+
+    let op = find_file(&files, "operations/listLinks.ts");
+    for expected in [
+        "encodeParamValue(z.url(), input.target)",
+        "encodeParamValue(z.url(), input.callback)",
+        "appendQueryPair(queryPairs, \"callback\", \"https://default.test/cb\")",
+        "encodeParamValue(z.url(), item)",
+        "encodeParamValue(z.union([z.number().int(), z.url()]), input.source)",
+        "encodeParamValue(z.url(), input.xOrigin)",
+        "decodeProjectedJsonBody(response, z.array(z.url()), \"value\", true, \"link\", true)",
+    ] {
+        assert!(op.contains(expected), "missing `{expected}` in:\n{op}");
+    }
+
+    let inline = find_file(&files, "operations/resolveLink.ts");
+    for expected in [
+        "encodeJsonBody(z.array(z.url()), input.body)",
+        "decodeJsonBody(response, z.url())",
+    ] {
+        assert!(
+            inline.contains(expected),
+            "missing `{expected}` in:\n{inline}"
+        );
+    }
+}
+
+#[test]
 fn supports_allof_discriminated_unions_safe_encode_and_escapes_wire_property() {
     // 1. Hand-built IR for allOf branches with plain `type: string` embedded discriminator + explicit mapping
     let mut builder = satay_ir::ApiBuilder::new();

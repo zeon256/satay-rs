@@ -571,10 +571,14 @@ fn render_header_param_encoding(
 
 /// Returns whether a scalar parameter (or array item) must be encoded via `encodeParamValue`.
 pub(crate) fn param_item_needs_schema_encode(ty: &TsType) -> bool {
-    matches!(
-        ty,
-        TsType::Named(_) | TsType::ParsedString(_) | TsType::ParsedInteger(_) | TsType::Range(_)
-    )
+    match ty {
+        TsType::Named(_)
+        | TsType::ParsedString(_)
+        | TsType::ParsedInteger(_)
+        | TsType::Range(_) => true,
+        TsType::InlineUnion(branches) => branches.iter().any(param_item_needs_schema_encode),
+        _ => false,
+    }
 }
 
 /// Returns whether a parameter uses `encodeParamValue` (either directly or per array item).
