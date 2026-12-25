@@ -147,6 +147,17 @@ jobs:
           done < <(jq -r '.[]' <<<"$PACKAGES")
 
           cargo check "${package_args[@]}" --all-targets --all-features
+      # Checking packages together lets one enable a feature another forgot to
+      # declare. Examples are run one at a time, so check them that way too.
+      - name: Compile each affected example on its own
+        env:
+          PACKAGES: ${{ needs.changes.outputs.packages }}
+        run: |
+          set -euo pipefail
+
+          while IFS= read -r package; do
+            cargo check --package "$package"
+          done < <(jq -r '.[] | select(startswith("satay-example-"))' <<<"$PACKAGES")
 
   dylint:
     name: Dylint
