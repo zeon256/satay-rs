@@ -1,7 +1,10 @@
 <table>
   <tr>
     <td width="190" align="center">
-      <img src="logo.png" alt="satay-rs logo" width="160">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="website/public/logo-dark.svg">
+        <img src="website/public/logo.svg" alt="satay-rs logo" width="160">
+      </picture>
     </td>
     <td>
       <h1>Satay</h1>
