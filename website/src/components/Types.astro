@@ -1,0 +1,62 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import rust from "../snippets/spec.rs?raw"
+import typescript from "../snippets/spec.ts?raw"
+import spec from "../snippets/spec.yaml?raw"
+import { text } from "../styles/text.styles"
+import CodeBlock from "./CodeBlock.astro"
+import CodeSample from "./CodeSample.astro"
+import Facts from "./Facts.astro"
+import Section from "./Section.astro"
+import { types } from "./types.styles"
+
+const facts = [
+  {
+    icon: "checked",
+    title: "Limits are checked",
+    body: "A service number with six characters is an error before the request is built. It’s an error in a reply too.",
+  },
+  {
+    icon: "optional",
+    title: "Optional fields are marked",
+    body: "A field the spec doesn’t require has an optional type, so your compiler asks what happens without it.",
+  },
+  {
+    icon: "unknown",
+    title: "Unknown replies aren’t fatal",
+    body: "A status the spec never mentioned reaches you with its code and body. Nothing panics or throws.",
+  },
+] as const
+---
+
+<Section id="types" edge>
+  <div {...stylex.attrs(types.intro)}>
+    <h2 id="types-title" {...stylex.attrs(text.h2)}>
+      One spec, typed in your language
+    </h2>
+    <p {...stylex.attrs(text.lede)}>
+      Satay reads the names, limits and enums you already wrote down, and turns
+      them into code that follows the habits of each language.
+    </p>
+  </div>
+
+  <div {...stylex.attrs(types.example)}>
+    <div {...stylex.attrs(types.spec)}>
+      <p {...stylex.attrs(types.label)}>Your spec</p>
+      <CodeBlock code={spec} language="yaml" name="openapi.yaml" />
+    </div>
+    <CodeSample
+      id="types"
+      samples={{
+        rust: { code: rust, name: "types.rs" },
+        typescript: { code: typescript, name: "models.ts" },
+      }}
+    />
+  </div>
+  <p {...stylex.attrs(text.body, text.muted, types.note)}>
+    Shortened to fit. The real files also carry derives and the mapping to the
+    API’s own field names.
+  </p>
+
+  <Facts items={facts} />
+</Section>

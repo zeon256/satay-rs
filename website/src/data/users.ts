@@ -1,49 +1,29 @@
-export type SatayUser = {
+export interface SatayUser {
   name: string
   description: string
   href: string
-  repo: string
-  /** Site path (e.g. /users/nea-rs.webp) or absolute URL. */
+  /** Image on a transparent background in public/users/. Shown dithered. */
   logo?: string
-  logoAlt?: string
-  /**
-   * CSS `object-position` for the logo inside its art well (e.g. "center bottom").
-   * Defaults to the stylesheet's right-bottom anchor.
-   */
-  logoPosition?: string
-  /** Art well width override (e.g. "60%"). Defaults to var(--card-art-size). */
-  logoScale?: string
   crates?: string
   docs?: string
 }
 
-/** Directory for project logos. Keep in sync with USERS_SUBMISSION_URL. */
-export const USERS_LOGO_DIR = "website/public/users"
+export const USERS_FILE = "website/src/data/users.ts"
 
-/** Path in the satay-rs repo. Keep in sync with USERS_SUBMISSION_URL. */
-export const USERS_FILE_PATH = "website/src/data/users.ts"
-
-export const USERS_SUBMISSION_URL =
-  "https://github.com/zeon256/satay-rs/edit/main/website/src/data/users.ts"
-
-export const satayUsers: SatayUser[] = [
+export const users: ReadonlyArray<SatayUser> = [
   {
-    name: "InfiniteUnion/nea-rs",
+    name: "nea-rs",
     description:
-      "Type-safe, sans-IO Rust client for Singapore NEA weather and environmental APIs.",
+      "Weather and environment data from Singapore’s National Environment Agency.",
     href: "https://github.com/InfiniteUnion/nea-rs",
-    repo: "https://github.com/InfiniteUnion/nea-rs",
     logo: "/users/nea-rs.webp",
     crates: "https://crates.io/crates/nea-rs",
     docs: "https://docs.rs/nea-rs",
   },
   {
-    name: "InfiniteUnion/lta-rs",
-    description:
-      "Type-safe, sans-IO Rust client for Singapore LTA DataMall APIs.",
+    name: "lta-rs",
+    description: "Buses, trains and traffic from Singapore’s LTA DataMall.",
     href: "https://github.com/InfiniteUnion/lta-rs/tree/lta-next",
-    repo: "https://github.com/InfiniteUnion/lta-rs/tree/lta-next",
     logo: "/users/lta-rs.webp",
-    logoPosition: "center bottom",
   },
 ]

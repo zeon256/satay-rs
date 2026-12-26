@@ -1,0 +1,154 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { languages, type PerLanguage } from "../lib/languages"
+import { narrowing, readLines, renderLine } from "../lib/lines"
+import { renderRun } from "../lib/terminal"
+import rustOutput from "../snippets/tests-output-rust.txt?raw"
+import typescriptOutput from "../snippets/tests-output-typescript.txt?raw"
+import rust from "../snippets/tests.rs?raw"
+import typescript from "../snippets/tests.ts?raw"
+import { lines as lineStyles } from "../styles/lines.styles"
+import { text } from "../styles/text.styles"
+import { code as codeStyles } from "./code.styles"
+import CopyButton from "./CopyButton.astro"
+import Icon from "./Icon.astro"
+import { language as styles } from "./language.styles"
+import LanguageSwitch from "./LanguageSwitch.astro"
+import Section from "./Section.astro"
+import { tests } from "./tests.styles"
+
+/** Three tests each, in the order of `cells`, and what running them prints. */
+const files: PerLanguage<{ name: string; code: string; output: string }> = {
+  rust: { name: "arrival_tests.rs", code: rust, output: rustOutput },
+  typescript: {
+    name: "arrival.test.ts",
+    code: typescript,
+    output: typescriptOutput,
+  },
+}
+
+const cells = [
+  {
+    icon: "request",
+    title: "Check what you’d send",
+    body: "A request is a plain value, so you can look at its URL, query and headers.",
+    output: false,
+  },
+  {
+    icon: "decode",
+    title: "Hand back a saved reply",
+    body: "Save one real reply to a file. The client reads it as if it had just arrived.",
+    output: false,
+  },
+  {
+    icon: "unknown",
+    title: "Fake an outage",
+    body: "An outage is only a status and a body, so you can write one yourself.",
+    output: false,
+  },
+  {
+    icon: "passed",
+    title: "Run them anywhere",
+    body: "Nothing here touches the network, so the tests pass on a plane too.",
+    output: true,
+  },
+] as const
+
+const lineClass = stylex.attrs(lineStyles.line).class
+
+async function highlight(source: string, language: string) {
+  const lines = await readLines(source, language)
+  return {
+    html: lines.map((line) => renderLine(line, lineClass)).join(""),
+    narrow: narrowing(lines),
+  }
+}
+
+const run = async (output: string) => ({
+  html: renderRun(await readLines(output), lineClass),
+  narrow: 1,
+})
+
+const samples = await Promise.all(
+  languages.map(async ({ id }) => {
+    const { code, output } = files[id]
+    const [setup, first, ...rest] = code.split(/\n\n(?=#\[test\]|test\()/)
+    const parts = [`${setup}\n\n${first}`, ...rest]
+    return {
+      id,
+      parts: await Promise.all([
+        ...parts.map((part) => highlight(part, id)),
+        run(output),
+      ]),
+    }
+  })
+)
+---
+
+<Section id="tests" tone="accent" edge>
+  <div {...stylex.attrs(tests.intro)}>
+    <h2 id="tests-title" {...stylex.attrs(text.h2)}>
+      Test it without a server
+    </h2>
+    <p {...stylex.attrs(text.lede)}>
+      A test is one more thing that can answer a request. There’s no mock server
+      to start and no port to open.
+    </p>
+  </div>
+
+  <div {...stylex.attrs(tests.example)}>
+    <LanguageSwitch id="tests" onAccent />
+    <div {...stylex.attrs(tests.frame)}>
+      <div data-lang-stack {...stylex.attrs(styles.stack, tests.dark)}>
+        {languages.map(({ id }) => (
+          <div
+            data-lang-is={id}
+            class:list={[
+              "code-frame",
+              stylex.attrs(codeStyles.bar, tests.bar).class,
+            ]}
+          >
+            {/* The whole file, for the copy button. */}
+            <pre hidden><code set:text={files[id].code} /></pre>
+            <span {...stylex.attrs(codeStyles.name)}>{files[id].name}</span>
+            <CopyButton label={`Copy ${files[id].name}`} />
+          </div>
+        ))}
+      </div>
+      <ul {...stylex.attrs(tests.cells)}>
+        {cells.map(({ icon, title, body, output }, index) => (
+          <li {...stylex.attrs(tests.cell, !output && tests.dark)}>
+            <div {...stylex.attrs(tests.intent)}>
+              <Icon name={icon} />
+              <div {...stylex.attrs(tests.copy)}>
+                <h3 {...stylex.attrs(text.h3)}>{title}</h3>
+                <p {...stylex.attrs(text.body, !output && text.muted)}>
+                  {body}
+                </p>
+              </div>
+            </div>
+            <div data-lang-stack {...stylex.attrs(styles.stack)}>
+              {samples.map(({ id, parts }) => (
+                <pre
+                  data-lang-is={id}
+                  data-test-run={output || undefined}
+                  style={`--narrow:${parts[index]!.narrow}`}
+                  {...stylex.attrs(
+                    codeStyles.pre,
+                    lineStyles.pre,
+                    tests.pre,
+                    output && tests.output
+                  )}
+                ><code set:html={parts[index]!.html} /></pre>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  </div>
+</Section>
+
+<script>
+  import "../scripts/tests"
+</script>

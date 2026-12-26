@@ -1,0 +1,53 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { navigation, REPO } from "../lib/site"
+import { header } from "./header.styles"
+import Mark from "./Mark.astro"
+
+const current = Astro.url.pathname
+---
+
+<header data-header {...stylex.attrs(header.bar)}>
+  <div {...stylex.attrs(header.inner)}>
+    <a href="/" aria-label="Satay" {...stylex.attrs(header.brand)}>
+      <Mark {...stylex.attrs(header.mark)} />
+      <span data-header-title {...stylex.attrs(header.title)}>
+        Satay
+      </span>
+    </a>
+    <nav aria-label="Main" {...stylex.attrs(header.nav)}>
+      {navigation.map(({ label, href }) => (
+        <a
+          href={href}
+          aria-current={href === current ? "page" : undefined}
+          {...stylex.attrs(header.link)}
+        >
+          {label}
+        </a>
+      ))}
+    </nav>
+    <a href={REPO} {...stylex.attrs(header.link, header.repo)}>
+      GitHub
+    </a>
+    <details {...stylex.attrs(header.menu)} data-menu>
+      <summary {...stylex.attrs(header.summary)}>Menu</summary>
+      <nav aria-label="Menu" {...stylex.attrs(header.sheet)}>
+        {[...navigation, { label: "GitHub", href: REPO }].map(
+          ({ label, href }) => (
+            <a
+              href={href}
+              aria-current={href === current ? "page" : undefined}
+              {...stylex.attrs(header.sheetLink)}
+            >
+              {label}
+            </a>
+          )
+        )}
+      </nav>
+    </details>
+  </div>
+</header>
+
+<script>
+  import "../scripts/header"
+</script>

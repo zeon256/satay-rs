@@ -1,0 +1,104 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { transports } from "../data/transports"
+import { languages, type PerLanguage } from "../lib/languages"
+import { text } from "../styles/text.styles"
+import Comparison from "./Comparison.astro"
+import { language as styles } from "./language.styles"
+import LanguageSwitch from "./LanguageSwitch.astro"
+import LanguageText from "./LanguageText.astro"
+import Section from "./Section.astro"
+import { transport } from "./transports.styles"
+
+const ledes: PerLanguage<string> = {
+  rust: "Async or blocking, over HTTP or a WebSocket. It’s the same program each time, and only the marked code changes.",
+  typescript:
+    "The built-in fetch, your own, or a WebSocket. It’s the same program each time, and only the marked code changes.",
+}
+---
+
+<Section id="transports" tone="invert">
+  <div {...stylex.attrs(transport.intro)}>
+    <h2 id="transports-title" {...stylex.attrs(text.h2)}>
+      Swap the transport, keep the client
+    </h2>
+    <p {...stylex.attrs(text.lede)}>
+      <LanguageText text={ledes} />
+    </p>
+  </div>
+
+  <div {...stylex.attrs(transport.example)}>
+    <LanguageSwitch id="transports" />
+    <div data-lang-stack {...stylex.attrs(styles.stack, transport.languages)}>
+      {languages.map(({ id: language, label }) => {
+        const { base, others } = transports[language]
+        const selected = others[0]
+        return (
+          <div data-lang-is={language}>
+            <div {...stylex.attrs(transport.head)}>
+              <p {...stylex.attrs(transport.base)}>
+                <span {...stylex.attrs(transport.label)}>{base.label}</span>
+                {base.detail}
+              </p>
+              <div
+                role="tablist"
+                aria-label={`${label} transport`}
+                data-needs-script
+                {...stylex.attrs(transport.tabs)}
+              >
+                {[base, ...others].map((entry) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`transport-${entry.id}`}
+                    aria-controls={`transport-${entry.id}-panel`}
+                    aria-selected={entry === selected ? "true" : "false"}
+                    tabindex={entry === selected ? 0 : -1}
+                    {...stylex.attrs(
+                      transport.tab,
+                      entry === base && transport.baseTab
+                    )}
+                  >
+                    <span {...stylex.attrs(transport.label)}>
+                      {entry.label}
+                    </span>
+                    <span>{entry.detail}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {[base, ...others].map((entry) => (
+              <div
+                role="tabpanel"
+                id={`transport-${entry.id}-panel`}
+                aria-labelledby={`transport-${entry.id}`}
+                hidden={entry !== selected}
+                {...stylex.attrs(transport.panel)}
+              >
+                <noscript>
+                  <p
+                    {...stylex.attrs(
+                      transport.heading,
+                      entry === base && transport.baseHeading
+                    )}
+                  >
+                    {entry.label}, {entry.detail}
+                  </p>
+                </noscript>
+                <Comparison
+                  language={language}
+                  transport={entry}
+                  base={entry === base ? undefined : base}
+                />
+              </div>
+            ))}
+          </div>
+        )
+      })}
+    </div>
+  </div>
+
+  <script>
+    import "../scripts/tabs"
+  </script>
+</Section>

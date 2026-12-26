@@ -1,0 +1,185 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import type { Transport } from "../data/transports"
+import { compareLines, type Span } from "../lib/diff"
+import {
+  type Line,
+  narrowing,
+  readLines,
+  renderLine,
+  renderSpan,
+} from "../lib/lines"
+import { lines as lineStyles } from "../styles/lines.styles"
+import { text as type } from "../styles/text.styles"
+import { code } from "./code.styles"
+import { comparison as styles } from "./comparison.styles"
+import CopyButton from "./CopyButton.astro"
+
+interface Props {
+  language: string
+  transport: Transport
+  /** Shown beside `transport`, or folded into it on narrow screens. */
+  base?: Transport
+}
+
+const { language, transport, base } = Astro.props
+
+/** Wraps a span in `tag`, leaving out the spaces around it. */
+function wrap(line: Line, span: Span, tag: "mark" | "del" | "ins") {
+  const text = line.text.slice(span.start, span.end)
+  const start = span.start + text.length - text.trimStart().length
+  const end = span.start + text.trimEnd().length
+  if (start >= end) return renderSpan(line, span)
+  return [
+    renderSpan(line, { start: span.start, end: start }),
+    `<${tag}>${renderSpan(line, { start, end })}</${tag}>`,
+    renderSpan(line, { start: end, end: span.end }),
+  ].join("")
+}
+
+const plain = stylex.attrs(lineStyles.line, styles.line).class
+const changed = stylex.attrs(lineStyles.line, styles.line, styles.changed).class
+const added = stylex.attrs(
+  lineStyles.line,
+  styles.line,
+  styles.changed,
+  styles.added
+).class
+const gap = `<span class="${stylex.attrs(styles.gap).class}"></span>`
+
+/** One side of an edited line, with what the other side lacks marked. */
+function marked(line: Line, spans: ReadonlyArray<Span>) {
+  let html = ""
+  let start = line.indent
+  for (const span of spans) {
+    html +=
+      renderSpan(line, { start, end: span.start }) + wrap(line, span, "mark")
+    start = span.end
+  }
+  return html + renderSpan(line, { start, end: line.text.length })
+}
+
+const right = await readLines(transport.code, language)
+const left = base && (await readLines(base.code, language))
+const rows = left
+  ? compareLines(
+      left.map(({ text }) => text),
+      right.map(({ text }) => text)
+    )
+  : right.map((_, line) => ({
+      kind: "same" as const,
+      left: line,
+      right: line,
+    }))
+
+function side(lines: ReadonlyArray<Line>, name: "left" | "right") {
+  return rows
+    .map((entry) => {
+      const index = entry[name]
+      if (index === undefined) return gap
+      const line = lines[index]!
+      if (entry.kind === "same") return renderLine(line, plain)
+      if (entry.kind === "replaced") return renderLine(line, added)
+      const kind = name === "left" ? "old" : "new"
+      return renderLine(
+        line,
+        changed,
+        marked(
+          line,
+          entry.edits.filter((edit) => edit.kind === kind)
+        )
+      )
+    })
+    .join("")
+}
+
+/** Both programs in one column: what goes is struck out, what's new is marked. */
+function folded() {
+  let html = ""
+  // New lines wait until every line they replace is struck out.
+  let waiting = ""
+  for (const entry of rows) {
+    if (entry.kind === "replaced") {
+      if (entry.left !== undefined) {
+        const line = left![entry.left]!
+        html += renderLine(line, changed, wrap(line, line.body, "del"))
+      }
+      if (entry.right !== undefined) {
+        const line = right[entry.right]!
+        waiting += renderLine(line, added)
+      }
+      continue
+    }
+    html += waiting
+    waiting = ""
+    const line = right[entry.right]!
+    if (entry.kind === "same") {
+      html += renderLine(line, plain)
+      continue
+    }
+    const old = left![entry.left]!
+    const parts = entry.edits.map((edit, index) => {
+      if (edit.kind === "old") {
+        // Keeps struck-out text apart from what follows it.
+        const next = entry.edits[index + 1]
+        const spaced =
+          next &&
+          line.text[next.start] !== " " &&
+          (next.kind === "new" || old.text[edit.end] === " ")
+        return wrap(old, edit, "del") + (spaced ? " " : "")
+      }
+      const span = { start: Math.max(edit.start, line.indent), end: edit.end }
+      return edit.kind === "new"
+        ? wrap(line, span, "ins")
+        : renderSpan(line, span)
+    })
+    html += renderLine(line, changed, parts.join(""))
+  }
+  return html + waiting
+}
+
+const name = ({ label, detail }: Transport) => `${label}, ${detail}`
+const same = rows.filter(({ kind }) => kind === "same").length
+const frame = stylex.attrs(styles.pane, styles.frame)
+---
+
+<div
+  {...stylex.attrs(styles.body, base ? styles.split : styles.foldedOnly)}
+  style={`--rows:${rows.length};--narrow:${narrowing(right)}`}
+>
+  {base && (
+    <figure
+      aria-label={name(base)}
+      {...stylex.attrs(styles.pane, styles.beside)}
+    >
+      <pre
+        {...stylex.attrs(code.pre, lineStyles.pre, styles.pre, styles.beside)}
+      ><code {...stylex.attrs(styles.code)} set:html={side(left!, "left")} /></pre>
+    </figure>
+  )}
+  <figure aria-label={name(transport)} class:list={["code-frame", frame.class]}>
+    {/* The copy button takes the first program in the frame, so this stays first. */}
+    <pre
+      {...stylex.attrs(code.pre, lineStyles.pre, styles.pre, styles.beside)}
+    ><code {...stylex.attrs(styles.code)} set:html={side(right, "right")} /></pre>
+    <pre
+      {...stylex.attrs(code.pre, lineStyles.pre, styles.pre, styles.folded)}
+    ><code set:html={folded()} /></pre>
+    <div {...stylex.attrs(styles.copy)}>
+      <CopyButton label={`Copy the ${name(transport)} program`} />
+    </div>
+  </figure>
+</div>
+{base && (
+  <p {...stylex.attrs(styles.summary)}>
+    <strong>
+      {same} of {right.length} lines stay the same.
+    </strong>
+    {transport.note}
+    {transport.link && (
+      <a href={transport.link.href} {...stylex.attrs(type.link)}>
+        {transport.link.label}
+      </a>
+    )}
+  </p>
+)}

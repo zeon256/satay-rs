@@ -1,0 +1,86 @@
+---
+import { publicDir } from "astro:config/server"
+import { fileURLToPath } from "node:url"
+import * as stylex from "@stylexjs/stylex"
+import { users, USERS_FILE } from "../data/users"
+import {
+  DITHERED_HEIGHT,
+  DITHERED_WIDTH,
+  ditheredDataUrl,
+} from "../lib/dither-image"
+import { FIGURE_SIZE, figurePaths } from "../lib/figures"
+import { REPO } from "../lib/site"
+import { text } from "../styles/text.styles"
+import Section from "./Section.astro"
+import { user as styles } from "./users.styles"
+
+const cards = await Promise.all(
+  users.map(async ({ logo, ...user }) => ({
+    ...user,
+    art:
+      logo &&
+      (await ditheredDataUrl(fileURLToPath(new URL(`.${logo}`, publicDir)))),
+  }))
+)
+---
+
+<Section id="users">
+  <h2 id="users-title" {...stylex.attrs(text.h2)}>
+    Built with Satay
+  </h2>
+  <ul {...stylex.attrs(styles.list)}>
+    {cards.map((user) => (
+      <li {...stylex.attrs(styles.item, !!user.art && styles.withArt)}>
+        {user.art && (
+          <img
+            src={user.art}
+            alt=""
+            width={DITHERED_WIDTH}
+            height={DITHERED_HEIGHT}
+            {...stylex.attrs(styles.art, styles.logo)}
+          />
+        )}
+        <h3 {...stylex.attrs(text.h3)}>{user.name}</h3>
+        <p {...stylex.attrs(text.body, text.muted)}>{user.description}</p>
+        <p {...stylex.attrs(styles.links, styles.linksEnd)}>
+          <a href={user.href} {...stylex.attrs(text.link)}>
+            GitHub
+          </a>
+          {user.crates && (
+            <a href={user.crates} {...stylex.attrs(text.link)}>
+              crates.io
+            </a>
+          )}
+          {user.docs && (
+            <a href={user.docs} {...stylex.attrs(text.link)}>
+              docs.rs
+            </a>
+          )}
+        </p>
+      </li>
+    ))}
+    <li {...stylex.attrs(styles.item, styles.withArt, styles.open)}>
+      <svg
+        viewBox={`0 0 ${FIGURE_SIZE} ${FIGURE_SIZE}`}
+        shape-rendering="crispEdges"
+        aria-hidden="true"
+        {...stylex.attrs(styles.art, styles.plus)}
+      >
+        <path d={figurePaths("plus").accent} />
+      </svg>
+      <h3 {...stylex.attrs(text.h3)}>Yours?</h3>
+      <p {...stylex.attrs(text.body, text.muted)}>
+        If you generate a client with Satay, in any language, we’d like to show
+        it here.
+      </p>
+      <p {...stylex.attrs(styles.links)}>
+        <a
+          href={`${REPO}/edit/main/${USERS_FILE}`}
+          {...stylex.attrs(text.link, styles.cover)}
+        >
+          Add your project
+        </a>
+      </p>
+    </li>
+  </ul>
+</Section>

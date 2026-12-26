@@ -1,0 +1,52 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { REPO, repoFile } from "../lib/site"
+import rust from "../snippets/generate-rust.sh?raw"
+import typescript from "../snippets/generate-typescript.sh?raw"
+import { text } from "../styles/text.styles"
+import { closing } from "./closing.styles"
+import CodeSample from "./CodeSample.astro"
+import InstallTabs from "./InstallTabs.astro"
+import Section from "./Section.astro"
+import { start } from "./start.styles"
+---
+
+<Section id="start" tone="accent" edge>
+  <h2 id="start-title" {...stylex.attrs(text.h2)}>
+    Start with the spec you have
+  </h2>
+  <ol {...stylex.attrs(closing.columns)}>
+    <li {...stylex.attrs(closing.column)}>
+      <h3 {...stylex.attrs(text.h3)}>1. Install Satay</h3>
+      <InstallTabs id="start" />
+    </li>
+    <li {...stylex.attrs(closing.column)}>
+      <h3 {...stylex.attrs(text.h3)}>2. Generate a client</h3>
+      <div {...stylex.attrs(start.commands)}>
+        <CodeSample
+          id="start"
+          grammar="bash"
+          samples={{
+            rust: { code: rust, name: "Terminal" },
+            typescript: { code: typescript, name: "Terminal" },
+          }}
+        />
+      </div>
+      <p {...stylex.attrs(start.next)}>
+        <span>Then make a call:</span>
+        <a
+          href={`${REPO}/tree/main/examples`}
+          {...stylex.attrs(text.link, closing.link)}
+        >
+          Rust examples
+        </a>
+        <a
+          href={repoFile("crates/satay-codegen-typescript/README.md")}
+          {...stylex.attrs(text.link, closing.link)}
+        >
+          TypeScript guide
+        </a>
+      </p>
+    </li>
+  </ol>
+</Section>

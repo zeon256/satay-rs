@@ -1,0 +1,101 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { slots } from "../data/transports"
+import { LIGHT } from "../lib/palette"
+import { PIECE_REACH, PIECES, project, SKEWER_SPAN } from "../lib/skewer"
+import { skewerDataUrl } from "../lib/skewer-image"
+import { text } from "../styles/text.styles"
+import { hero, STAGE_ASPECT } from "./hero.styles"
+import InstallTabs from "./InstallTabs.astro"
+
+/**
+ * Percentages for a label's bottom right corner, the one nearest the stick. It
+ * clears every rotation of the pieces, and sits at the upper end of its own piece
+ * so the label extends back over it.
+ */
+const above = (x: number) => {
+  const { u, v } = project(x + 0.6, PIECE_REACH + 0.06)
+  return {
+    left: `${50 + (u / SKEWER_SPAN) * 100}%`,
+    top: `${50 - (v / (SKEWER_SPAN / STAGE_ASPECT)) * 100}%`,
+  }
+}
+
+const poster = await skewerDataUrl({ dark: false, ...LIGHT })
+---
+
+<section data-hero aria-labelledby="hero-title" {...stylex.attrs(hero.root)}>
+  <canvas aria-hidden="true" {...stylex.attrs(hero.canvas)}></canvas>
+  <div data-hero-content {...stylex.attrs(hero.inner)}>
+    <div {...stylex.attrs(hero.copy)}>
+      <h1 id="hero-title" {...stylex.attrs(text.title)}>
+        OpenAPI clients that never open a socket
+      </h1>
+      <p {...stylex.attrs(text.lede)}>
+        Satay turns an OpenAPI 3.1 spec into a typed client for Rust or
+        TypeScript. The client builds requests and decodes responses. Your code
+        sends them, with whatever it already uses.
+      </p>
+      <a href="/manifesto/" {...stylex.attrs(text.link)}>
+        Read the manifesto
+      </a>
+    </div>
+
+    <div {...stylex.attrs(hero.controls)}>
+      <p {...stylex.attrs(text.h3)}>Install Satay</p>
+      <p {...stylex.attrs(text.body, text.muted, hero.note)}>
+        Download a binary, or build it yourself with Cargo.
+      </p>
+      <InstallTabs id="hero" compact />
+    </div>
+
+    <div data-hero-stage {...stylex.attrs(hero.stage)}>
+      <noscript>
+        <img src={poster} alt="" {...stylex.attrs(hero.poster)} />
+      </noscript>
+      <span style={above(PIECES.request)} {...stylex.attrs(hero.tag)}>
+        request()
+      </span>
+      <span
+        data-hero-slot
+        style={above(PIECES.slot)}
+        {...stylex.attrs(hero.tag, hero.slotTag)}
+      >
+        {slots[0]!.label}
+      </span>
+      <span style={above(PIECES.decode)} {...stylex.attrs(hero.tag)}>
+        decode()
+      </span>
+    </div>
+
+    <div data-needs-script {...stylex.attrs(hero.controls)}>
+      <fieldset aria-describedby="slot-note" {...stylex.attrs(hero.options)}>
+        <legend {...stylex.attrs(text.h3)}>
+          Choose what sends the request
+        </legend>
+        <p id="slot-note" {...stylex.attrs(text.body, text.muted, hero.note)}>
+          Satay builds it and decodes the reply. The part in between is your
+          code.
+        </p>
+        {slots.map(({ id, label }, index) => (
+          <label {...stylex.attrs(hero.option)}>
+            <input
+              type="radio"
+              name="slot"
+              value={index}
+              data-label={label}
+              checked={index === 0}
+              id={`slot-${id}`}
+              {...stylex.attrs(hero.radio)}
+            />
+            <span {...stylex.attrs(hero.optionLabel)}>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+    </div>
+  </div>
+</section>
+
+<script>
+  import "../scripts/hero"
+</script>

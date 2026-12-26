@@ -1,0 +1,46 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { CRATES, REPO, repoFile } from "../lib/site"
+import { text } from "../styles/text.styles"
+import { footer } from "./footer.styles"
+import Mark from "./Mark.astro"
+
+const links = [
+  { label: "GitHub", href: REPO },
+  { label: "crates.io", href: CRATES },
+  { label: "Architecture", href: repoFile("ARCHITECTURE.md") },
+  { label: "Changelog", href: repoFile("CHANGELOG.md") },
+  { label: "Security", href: repoFile("SECURITY.md") },
+  { label: "Manifesto", href: "/manifesto/" },
+]
+---
+
+<footer data-footer {...stylex.attrs(footer.root)}>
+  <div {...stylex.attrs(footer.inner)}>
+    <Mark {...stylex.attrs(footer.mark)} />
+    <div {...stylex.attrs(footer.copy)}>
+      <p {...stylex.attrs(text.h3, footer.word)}>
+        sate <span {...stylex.attrs(footer.pronunciation)}>/ˈsɑː.teɪ/</span>
+      </p>
+      <p {...stylex.attrs(text.body)}>
+        Malay and Indonesian for meat threaded on a skewer and grilled. The
+        pieces don’t change when you swap the grill.
+      </p>
+      <nav aria-label="Footer" {...stylex.attrs(footer.links)}>
+        {links.map(({ label, href }) => (
+          <a href={href} {...stylex.attrs(text.link)}>
+            {label}
+          </a>
+        ))}
+      </nav>
+      <p {...stylex.attrs(text.muted)}>Apache-2.0 or MIT, at your option.</p>
+    </div>
+  </div>
+  <div data-city data-needs-script {...stylex.attrs(footer.city)}>
+    <canvas aria-hidden="true" {...stylex.attrs(footer.canvas)}></canvas>
+  </div>
+</footer>
+
+<script>
+  import "../scripts/footer"
+</script>

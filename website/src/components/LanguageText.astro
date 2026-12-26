@@ -1,0 +1,17 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { languages, type PerLanguage } from "../lib/languages"
+import { language } from "./language.styles"
+
+interface Props {
+  text: PerLanguage<string>
+}
+
+const { text } = Astro.props
+---
+
+<span data-lang-stack {...stylex.attrs(language.textStack)}>
+  {languages.map(({ id }) => (
+    <span data-lang-is={id} set:text={text[id]} />
+  ))}
+</span>

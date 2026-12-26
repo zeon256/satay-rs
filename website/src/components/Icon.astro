@@ -1,0 +1,27 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { CELL } from "../lib/dither"
+import { type IconName, iconPaths } from "../lib/icons"
+import { icon } from "./icon.styles"
+
+interface Props {
+  name: IconName
+  /** CSS pixels per cell. A whole number keeps the pixels square. */
+  cell?: number
+}
+
+const { name, cell = CELL } = Astro.props
+const { size, ink, accent } = iconPaths(name)
+---
+
+<svg
+  viewBox={`0 0 ${size} ${size}`}
+  width={size * cell}
+  height={size * cell}
+  shape-rendering="crispEdges"
+  aria-hidden="true"
+  {...stylex.attrs(icon.root)}
+>
+  <path d={ink} fill="currentColor"></path>
+  {accent && <path d={accent} {...stylex.attrs(icon.accent)} />}
+</svg>

@@ -1,60 +1,39 @@
 # Satay website
 
-Marketing site for [Satay](https://github.com/zeon256/satay-rs), built with Astro, React, TypeScript, and Tailwind CSS.
+The site at [satay.inve.rs](https://satay.inve.rs). It's a static [Astro](https://astro.build) build styled with [StyleX](https://stylexjs.com). Code is highlighted by [astro-arborium](https://github.com/InfiniteUnion/astro-arborium).
 
-## Development
+## Commands
 
-```bash
-bun install
-bun run dev
-```
+Run these in `website/`. You need Node 22.23.4 or later and pnpm.
 
-## Scripts
+| Command        | What it does                                           |
+| -------------- | ------------------------------------------------------ |
+| `pnpm install` | Installs dependencies                                  |
+| `pnpm dev`     | Starts the dev server on `localhost:4321`              |
+| `pnpm build`   | Writes the site to `dist/`                             |
+| `pnpm preview` | Serves `dist/` locally                                 |
+| `pnpm check`   | Checks formatting, lint and types                      |
+| `pnpm brand`   | Rewrites the logo, icons and share images in `public/` |
 
-- `bun run dev` — local dev server
-- `bun run build` — production build
-- `bun run og` — regenerate `public/og.png` from `public/og.svg` (requires `rsvg-convert`)
-- `bun run preview` — preview production build
-- `bun run typecheck` — Astro + TypeScript check
-- `bun run lint` — oxlint
-- `bun run format` — oxfmt
+Set `SITE_URL` when you deploy somewhere other than `https://satay.inve.rs`. Canonical links, share images and the sitemap use it.
 
-## Open Graph and `SITE_URL`
+## Where things live
 
-The layout emits Open Graph and Twitter Card meta tags, plus a canonical URL. The share image is `public/og.png` (source: `public/og.svg`).
+- `src/snippets/`: the code shown on the site, as real source files. When codegen changes, update these. The transport examples are whole programs that should compile next to a generated client. What's marked in them is worked out by comparing the files, so keep the shared lines identical. `tests.*` holds three tests, one for each box under "Test it without a server", and `tests-output-*.txt` is what running them prints. The blank lines in `call.*` split it into the three steps under "Everything except the network call".
+- `src/data/`: text for the transport examples, the `x-satay` examples, the manifesto and the project list.
+- `src/lib/lines.ts`: renders code that wraps on small screens without losing its indentation.
+- `src/lib/terminal.ts`: renders what the tests print so it can play back: the command types itself, then the results follow. Without JavaScript, or for people who prefer reduced motion, it's all there from the start.
+- `src/lib/diff.ts`: lines up two transport examples and finds the words that differ, at build time.
+- `src/lib/languages.ts`: the languages in the Rust/TypeScript switch. After you add one, `pnpm check` lists every sample that still needs it.
+- `src/styles/tokens.stylex.ts`: colors, fonts, spacing and breakpoints. Each color is a `light-dark()` pair: the page is always light, and the footer and inverted sections use the dark half.
+- `src/components/*.styles.ts`: StyleX styles for the component with the same name. They're separate files because `stylex.create` has to run at the top level of a module, and Astro frontmatter doesn't.
+- `src/lib/skewer.ts`: draws the hero into a buffer. The browser paints that buffer on a canvas, and the build turns it into PNGs.
+- `src/lib/skyline.ts`: draws the footer's skyline of Kuala Lumpur, Singapore and Jakarta into the same kind of buffer.
+- `src/lib/icons.ts`: the small icons, drawn as text. They're never dithered. That's for embers and large art.
+- `src/lib/figures.ts`: draws the manifesto's icons as SVG paths for a given second. The build draws second 0, which is also what people who prefer reduced motion see.
 
-For production builds, set `SITE_URL` to the public origin of the deployed site (no trailing slash). Astro uses it for `og:url`, `og:image`, the canonical link, and the sitemap — crawlers need those as absolute URLs.
+## Add your project
 
-```bash
-SITE_URL=https://satay.example.com bun run build
-```
-
-If `SITE_URL` is unset, the build falls back to the page origin (for example `http://localhost:4321` during local builds). That is fine for dev, but set `SITE_URL` in your deploy environment so link previews resolve correctly.
-
-Defaults for title, description, and image alt text live in [`src/lib/seo.ts`](src/lib/seo.ts). Per-page overrides can be passed as props to the layout.
-
-## Adding a project to "Built with Satay"
-
-Projects shown on the landing page are listed in [`src/data/users.ts`](src/data/users.ts).
-
-1. Fork [zeon256/satay-rs](https://github.com/zeon256/satay-rs).
-2. Add an entry to the `satayUsers` array in `website/src/data/users.ts`:
-
-```ts
-{
-  name: "your-crate",
-  description: "One sentence about what your project does.",
-  href: "https://github.com/you/your-crate",
-  repo: "https://github.com/you/your-crate",
-  logo: "/users/your-crate.webp", // optional — site path or absolute URL
-  logoAlt: "your-crate logo", // optional
-  crates: "https://crates.io/crates/your-crate", // optional
-  docs: "https://docs.rs/your-crate", // optional
-},
-```
-
-3. **Optional logo:** add a square image (`.webp`, `.png`, or `.svg`, ideally ~128×128) to `public/users/your-crate.webp` and set the `logo` field to `/users/your-crate.webp`. Projects without a logo show a two-letter monogram instead.
-
-4. Open a pull request against `main`.
-
-The site also links directly to the GitHub editor for that file so contributors can submit from the landing page.
+1. Add an entry to `src/data/users.ts`.
+2. If it has a logo, put an image of about 320×320 with a transparent background in `public/users/` and set `logo`. The build dithers it into the card's background.
+3. Open a pull request.

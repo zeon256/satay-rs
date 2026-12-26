@@ -1,0 +1,40 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { languages } from "../lib/languages"
+import { text } from "../styles/text.styles"
+import { language } from "./language.styles"
+
+interface Props {
+  /** Unique on the page. */
+  id: string
+  /** For a dark frame in a section whose background is the accent color. */
+  onAccent?: boolean
+}
+
+const { id, onAccent = false } = Astro.props
+---
+
+<fieldset data-lang-switch data-needs-script {...stylex.attrs(language.switch)}>
+  <legend {...stylex.attrs(text.hidden)}>Language for code samples</legend>
+  {languages.map(({ id: value, label }, index) => (
+    <label {...stylex.attrs(language.option)}>
+      <input
+        type="radio"
+        name={`language-${id}`}
+        value={value}
+        checked={index === 0}
+        autocomplete="off"
+        {...stylex.attrs(language.radio)}
+      />
+      <span
+        {...stylex.attrs(language.label, onAccent && language.labelOnAccent)}
+      >
+        {label}
+      </span>
+    </label>
+  ))}
+</fieldset>
+
+<script>
+  import "../scripts/language"
+</script>

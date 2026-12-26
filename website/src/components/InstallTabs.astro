@@ -1,0 +1,133 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { INSTALL, RELEASES } from "../lib/site"
+import { text } from "../styles/text.styles"
+import { code } from "./code.styles"
+import CodeBlock from "./CodeBlock.astro"
+import CopyButton from "./CopyButton.astro"
+import Icon from "./Icon.astro"
+import { installTabs } from "./install-tabs.styles"
+import { language } from "./language.styles"
+
+interface Props {
+  /** Unique on the page. */
+  id: string
+  /** Fits on one line, for a place that explains the choice itself. */
+  compact?: boolean
+}
+
+const { id, compact = false } = Astro.props
+const binary = `install-${id}-binary`
+const cargo = `install-${id}-cargo`
+const cargoPanel = stylex.attrs(
+  installTabs.panel,
+  compact && installTabs.rowPanel
+)
+---
+
+<div
+  {...stylex.attrs(
+    compact ? installTabs.row : language.sample,
+    installTabs.root
+  )}
+>
+  <div
+    role="tablist"
+    aria-label="Ways to install"
+    data-needs-script
+    {...stylex.attrs(language.switch)}
+  >
+    <button
+      type="button"
+      role="tab"
+      id={binary}
+      aria-controls={`${binary}-panel`}
+      aria-selected="true"
+      tabindex="0"
+      {...stylex.attrs(language.label, installTabs.tab)}
+    >
+      Binary
+    </button>
+    <button
+      type="button"
+      role="tab"
+      id={cargo}
+      aria-controls={`${cargo}-panel`}
+      aria-selected="false"
+      tabindex="-1"
+      {...stylex.attrs(language.label, installTabs.tab)}
+    >
+      Cargo
+    </button>
+  </div>
+  <div
+    {...stylex.attrs(
+      installTabs.panels,
+      compact && code.frame,
+      compact && installTabs.rowPanels
+    )}
+  >
+    <div
+      role="tabpanel"
+      id={`${binary}-panel`}
+      aria-labelledby={binary}
+      {...stylex.attrs(installTabs.panel, compact && installTabs.rowPanel)}
+    >
+      {compact ? (
+        <a href={RELEASES} {...stylex.attrs(text.link, installTabs.link)}>
+          <Icon name="download" cell={2} />
+          Download from GitHub
+        </a>
+      ) : (
+        <>
+          <div {...stylex.attrs(code.frame)}>
+            <div {...stylex.attrs(code.bar)}>
+              <span {...stylex.attrs(code.name)}>GitHub Releases</span>
+            </div>
+            <a
+              href={RELEASES}
+              {...stylex.attrs(
+                text.link,
+                installTabs.link,
+                installTabs.download
+              )}
+            >
+              <Icon name="download" cell={2} />
+              Download from GitHub
+            </a>
+          </div>
+          <p {...stylex.attrs(text.body)}>
+            One binary for Linux, macOS or Windows, on x86-64 or ARM.
+          </p>
+        </>
+      )}
+    </div>
+    <div
+      role="tabpanel"
+      id={`${cargo}-panel`}
+      aria-labelledby={cargo}
+      hidden
+      class:list={[compact && "code-frame", cargoPanel.class]}
+    >
+      {compact ? (
+        <>
+          <pre
+            {...stylex.attrs(installTabs.command)}
+          ><code>{INSTALL}</code></pre>
+          <CopyButton label="Copy install command" />
+        </>
+      ) : (
+        <>
+          <CodeBlock code={INSTALL} language="bash" name="Terminal" />
+          <p {...stylex.attrs(text.body)}>
+            Builds it from source. You need Rust installed.
+          </p>
+        </>
+      )}
+    </div>
+  </div>
+</div>
+
+<script>
+  import "../scripts/tabs"
+</script>

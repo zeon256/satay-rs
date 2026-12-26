@@ -1,0 +1,28 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { languages, type PerLanguage } from "../lib/languages"
+import CodeBlock from "./CodeBlock.astro"
+import { language } from "./language.styles"
+import LanguageSwitch from "./LanguageSwitch.astro"
+
+interface Props {
+  /** Unique on the page. */
+  id: string
+  samples: PerLanguage<{ code: string; name: string }>
+  /** Highlights every sample as this instead of its own language. */
+  grammar?: string
+}
+
+const { id, samples, grammar } = Astro.props
+---
+
+<div {...stylex.attrs(language.sample)}>
+  <LanguageSwitch id={id} />
+  <div data-lang-stack {...stylex.attrs(language.stack)}>
+    {languages.map((entry) => (
+      <div data-lang-is={entry.id} {...stylex.attrs(language.panel)}>
+        <CodeBlock language={grammar ?? entry.id} {...samples[entry.id]} />
+      </div>
+    ))}
+  </div>
+</div>

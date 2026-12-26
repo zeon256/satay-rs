@@ -1,0 +1,34 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { section } from "./section.styles"
+
+interface Props {
+  id: string
+  tone?: "paper" | "invert" | "accent"
+  /**
+   * Dithers this section's background into the one above, which makes room. It
+   * reads as embers, so only use it where the accent meets another tone.
+   */
+  edge?: boolean
+}
+
+const { id, tone = "paper", edge = false } = Astro.props
+---
+
+<section
+  id={id}
+  data-tone={tone}
+  aria-labelledby={`${id}-title`}
+  {...stylex.attrs(section.base, section[tone])}
+>
+  {edge && (
+    <div
+      data-edge
+      aria-hidden="true"
+      {...stylex.attrs(section.edge, tone === "accent" && section.edgeAccent)}
+    />
+  )}
+  <div {...stylex.attrs(section.inner)}>
+    <slot />
+  </div>
+</section>

@@ -1,0 +1,37 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import CodeBlock from "../components/CodeBlock.astro"
+import { notFound } from "../components/not-found.styles"
+import Section from "../components/Section.astro"
+import Layout from "../layouts/Layout.astro"
+import { text } from "../styles/text.styles"
+
+const code = `match response {
+    GetPageResponse::Ok(page) => render(page),
+    GetPageResponse::NotFound => go_home(),
+}`
+---
+
+<Layout
+  title="Page not found | Satay"
+  description="This page doesn’t exist."
+  imageAlt="Satay"
+  noindex
+>
+  <Section id="not-found">
+    <div {...stylex.attrs(notFound.layout)}>
+      <div {...stylex.attrs(notFound.copy)}>
+        <h1 id="not-found-title" {...stylex.attrs(text.title)}>
+          This page isn’t in the spec
+        </h1>
+        <p {...stylex.attrs(text.lede)}>
+          The address may be mistyped, or the page may have moved.
+        </p>
+        <a href="/" {...stylex.attrs(text.link)}>
+          Go to the homepage
+        </a>
+      </div>
+      <CodeBlock code={code} language="rust" name="404" />
+    </div>
+  </Section>
+</Layout>
