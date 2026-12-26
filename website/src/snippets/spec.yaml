@@ -1,0 +1,16 @@
+Bus:
+  type: object
+  required: [ServiceNo, Direction, Category]
+  properties:
+    ServiceNo:
+      type: string
+      maxLength: 5
+    Direction:
+      type: integer
+      minimum: 1
+      maximum: 2
+    Category:
+      type: string
+      enum: [EXPRESS, FEEDER, TRUNK]
+    LoopDesc:
+      type: string

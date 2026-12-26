@@ -1,0 +1,17 @@
+---
+import { MARK_SIZE, markPath } from "../lib/logo"
+
+interface Props {
+  class?: string
+}
+---
+
+<svg
+  class={Astro.props.class}
+  viewBox={`0 0 ${MARK_SIZE} ${MARK_SIZE}`}
+  fill="currentColor"
+  shape-rendering="crispEdges"
+  aria-hidden="true"
+>
+  <path d={markPath}></path>
+</svg>

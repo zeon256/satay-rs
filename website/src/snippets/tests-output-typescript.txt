@@ -1,0 +1,8 @@
+$ npx vitest run --reporter=verbose
+
+ ✓ src/arrival.test.ts > asks for the right stop 2ms
+ ✓ src/arrival.test.ts > reads a saved reply 3ms
+ ✓ src/arrival.test.ts > survives an outage 0ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)

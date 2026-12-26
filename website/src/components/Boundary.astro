@@ -1,0 +1,85 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { highlightLines } from "../lib/highlight"
+import { languages, type PerLanguage } from "../lib/languages"
+import rust from "../snippets/call.rs?raw"
+import typescript from "../snippets/call.ts?raw"
+import { text } from "../styles/text.styles"
+import { boundary } from "./boundary.styles"
+import Icon from "./Icon.astro"
+import { language as styles } from "./language.styles"
+import LanguageSwitch from "./LanguageSwitch.astro"
+import Section from "./Section.astro"
+
+/** Blank lines split each sample into one part per step. */
+const samples: PerLanguage<string> = { rust, typescript }
+
+const steps = [
+  {
+    icon: "request",
+    title: "Satay builds the request",
+    body: "URL, query, headers and body, checked against the spec.",
+    yours: false,
+  },
+  {
+    icon: "send",
+    title: "You send it",
+    body: "Your client, your timeouts, retries and proxies.",
+    yours: true,
+  },
+  {
+    icon: "decode",
+    title: "Satay decodes the reply",
+    body: "Status, headers and body become one typed response.",
+    yours: false,
+  },
+] as const
+
+const line = stylex.props(boundary.line).className ?? ""
+const code = await Promise.all(
+  languages.map(async ({ id }) => ({
+    id,
+    parts: await Promise.all(
+      samples[id].split("\n\n").map((part) => highlightLines(id, part, line))
+    ),
+  }))
+)
+---
+
+<Section id="how-it-works" tone="accent">
+  <div {...stylex.attrs(boundary.intro)}>
+    <h2 id="how-it-works-title" {...stylex.attrs(text.h2)}>
+      Everything except the network call
+    </h2>
+    <p {...stylex.attrs(text.lede)}>
+      Satay writes the two parts of an API client that are tedious to get right.
+      The part in the middle stays yours, along with its timeouts, retries and
+      proxies. That’s what sans-IO means.
+    </p>
+  </div>
+
+  <div {...stylex.attrs(boundary.call)}>
+    <LanguageSwitch id="how-it-works" onAccent />
+    <ol {...stylex.attrs(boundary.steps)}>
+      {steps.map(({ icon, title, body, yours }, index) => (
+        <li {...stylex.attrs(boundary.step, !yours && boundary.satay)}>
+          <div {...stylex.attrs(boundary.intent)}>
+            <Icon name={icon} />
+            <div {...stylex.attrs(boundary.copy)}>
+              <h3 {...stylex.attrs(text.h3)}>{title}</h3>
+              <p {...stylex.attrs(text.body, !yours && text.muted)}>{body}</p>
+            </div>
+          </div>
+          <div data-lang-stack {...stylex.attrs(styles.stack, boundary.code)}>
+            {code.map(({ id, parts }) => (
+              <pre
+                data-lang-is={id}
+                {...stylex.attrs(boundary.pre, yours && boundary.yourCode)}
+              ><code set:html={parts[index]!} /></pre>
+            ))}
+          </div>
+        </li>
+      ))}
+    </ol>
+  </div>
+</Section>

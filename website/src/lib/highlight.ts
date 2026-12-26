@@ -1,127 +1,73 @@
-import { readFile } from "node:fs/promises"
+import { highlightCode } from "@infiniteunion/astro-arborium/highlight"
 
-import * as arboriumHost from "@arborium/arborium/arborium_host.js"
-import {
-  registerGrammar,
-  type ArboriumConfig,
-  type Grammar,
-} from "@arborium/arborium"
-import * as rustGrammar from "@arborium/rust"
-import * as tomlGrammar from "@arborium/toml"
-import * as yamlGrammar from "@arborium/yaml"
-
-const quietLogger = {
-  debug: () => {},
-  warn: console.warn,
-  error: console.error,
+/** Text in one color. `tags` are arborium's elements around it, outermost first. */
+export interface Token {
+  tags: ReadonlyArray<string>
+  text: string
 }
 
-let hostWasmPromise: Promise<Uint8Array<ArrayBuffer>> | null = null
-let rustGrammarPromise: Promise<Grammar> | null = null
-let tomlGrammarPromise: Promise<Grammar> | null = null
-let yamlGrammarPromise: Promise<Grammar> | null = null
+const PART = /<(\/?)([a-z][\w-]*)[^>]*>|([^<]+)/g
 
-async function loadWasm(specifier: string): Promise<Uint8Array<ArrayBuffer>> {
-  return await readFile(new URL(import.meta.resolve(specifier)))
+const characters: Readonly<Record<string, string>> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
 }
 
-async function loadHostWasm(): Promise<Uint8Array<ArrayBuffer>> {
-  hostWasmPromise ??= loadWasm("@arborium/arborium/arborium_host_bg.wasm")
-
-  return await hostWasmPromise
+const entities: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
 }
 
-async function registerLocalGrammar(
-  grammarModule: unknown,
-  wasmSpecifier: string
-): Promise<Grammar> {
-  const [grammarWasm, hostWasm] = await Promise.all([
-    loadWasm(wasmSpecifier),
-    loadHostWasm(),
-  ])
+export const escapeHtml = (text: string) =>
+  text.replace(/[&<>]/g, (character) => entities[character]!)
 
-  const config = {
-    logger: quietLogger,
-    resolveHostJs: () => arboriumHost,
-    resolveHostWasm: () => hostWasm,
-  } satisfies ArboriumConfig
-
-  return await registerGrammar(grammarModule, grammarWasm, config)
-}
-
-async function loadRustGrammar(): Promise<Grammar> {
-  if (!rustGrammarPromise) {
-    rustGrammarPromise = registerLocalGrammar(
-      rustGrammar,
-      "@arborium/rust/grammar_bg.wasm"
-    )
+/** Highlights `code` and splits it into lines. Tokens never cross a line break. */
+export async function tokenize(language: string, code: string) {
+  const html = await highlightCode(language, code.trimEnd())
+  const lines: Token[][] = [[]]
+  const open: string[] = []
+  for (const [, closing, tag, escaped] of html.matchAll(PART)) {
+    if (tag) {
+      if (closing) open.pop()
+      else open.push(tag)
+      continue
+    }
+    const parts = escaped!
+      .replace(/&#?\w+;/g, (entity) => characters[entity] ?? entity)
+      .split("\n")
+    for (const [index, text] of parts.entries()) {
+      if (index > 0) lines.push([])
+      if (text) lines.at(-1)!.push({ tags: [...open], text })
+    }
   }
-
-  return await rustGrammarPromise
-}
-
-async function loadTomlGrammar(): Promise<Grammar> {
-  if (!tomlGrammarPromise) {
-    tomlGrammarPromise = registerLocalGrammar(
-      tomlGrammar,
-      "@arborium/toml/grammar_bg.wasm"
-    )
-  }
-
-  return await tomlGrammarPromise
-}
-
-export async function highlightRust(source: string): Promise<string> {
-  const grammar = await loadRustGrammar()
-
-  return await grammar.highlight(source)
-}
-
-export function wrapHighlightLines(
-  html: string,
-  lineNumbers: readonly number[]
-): string {
-  if (lineNumbers.length === 0) {
-    return html
-  }
-
-  const highlighted = new Set(lineNumbers)
-  const lines = html.split("\n")
-
   return lines
-    .map((line, index) => {
-      const isLast = index === lines.length - 1
-      const lineBreak = isLast ? "" : "\n"
-
-      if (highlighted.has(index)) {
-        // Keep the newline inside the block span; an external one renders as a blank line in <pre>.
-        return `<span class="transport-variant-line">${line}${lineBreak}</span>`
-      }
-
-      return isLast ? line : `${line}\n`
-    })
-    .join("")
 }
 
-export async function highlightToml(source: string): Promise<string> {
-  const grammar = await loadTomlGrammar()
-
-  return await grammar.highlight(source)
-}
-
-async function loadYamlGrammar(): Promise<Grammar> {
-  if (!yamlGrammarPromise) {
-    yamlGrammarPromise = registerLocalGrammar(
-      yamlGrammar,
-      "@arborium/yaml/grammar_bg.wasm"
+export const tokensToHtml = (
+  tokens: ReadonlyArray<Token>,
+  textToHtml = escapeHtml
+) =>
+  tokens
+    .map(({ tags, text }) =>
+      tags.reduceRight(
+        (html, tag) => `<${tag}>${html}</${tag}>`,
+        textToHtml(text)
+      )
     )
-  }
+    .join("")
 
-  return await yamlGrammarPromise
-}
-
-export async function highlightYaml(source: string): Promise<string> {
-  const grammar = await loadYamlGrammar()
-
-  return await grammar.highlight(source)
+/** Highlights `code` and wraps each line in a `<span>`. */
+export async function highlightLines(
+  language: string,
+  code: string,
+  lineClass: string
+) {
+  const lines = await tokenize(language, code)
+  return lines
+    .map((line) => `<span class="${lineClass}">${tokensToHtml(line)}\n</span>`)
+    .join("")
 }

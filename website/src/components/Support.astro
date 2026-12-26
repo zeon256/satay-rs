@@ -1,0 +1,60 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { repoFile } from "../lib/site"
+import { text } from "../styles/text.styles"
+import Facts from "./Facts.astro"
+import Section from "./Section.astro"
+import { support } from "./support.styles"
+
+const limits = [
+  {
+    icon: "spec",
+    title: "OpenAPI 3.1",
+    body: "In YAML or JSON. Version 3.0 documents don’t work yet.",
+  },
+  {
+    icon: "json",
+    title: "JSON bodies",
+    body: "Forms, file uploads and raw bytes aren’t supported yet.",
+  },
+  {
+    icon: "lock",
+    title: "Auth",
+    body: "API keys in both languages. Bearer, OAuth 2 and OpenID Connect tokens in TypeScript only.",
+  },
+  {
+    icon: "sprout",
+    title: "Pre-1.0",
+    body: "The list of supported features is still growing.",
+  },
+] as const
+---
+
+<Section id="support" tone="invert">
+  <div {...stylex.attrs(support.intro)}>
+    <div {...stylex.attrs(support.copy)}>
+      <h2 id="support-title" {...stylex.attrs(text.h2)}>
+        It refuses what it can’t represent
+      </h2>
+      <p {...stylex.attrs(text.lede)}>
+        If your spec uses something Satay doesn’t support, you get an error that
+        names it, never a client that’s quietly wrong. You can skip that
+        operation and generate the rest.
+      </p>
+    </div>
+    <div {...stylex.attrs(support.terminal)}>
+      <p>$ satay generate rust -i openapi.yaml -o src/api</p>
+      <p>
+        <span {...stylex.attrs(support.error)}>ERROR</span> operation
+        `uploadFile` requestBody must declare application/json content
+      </p>
+    </div>
+  </div>
+
+  <Facts items={limits} />
+  <p {...stylex.attrs(support.more)}>
+    <a href={repoFile("docs/support.md")} {...stylex.attrs(text.link)}>
+      Read the full support list
+    </a>
+  </p>
+</Section>

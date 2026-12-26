@@ -1,0 +1,26 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { highlightLines } from "../lib/highlight"
+import { code as styles } from "./code.styles"
+import CopyButton from "./CopyButton.astro"
+
+interface Props {
+  code: string
+  language: string
+  /** File name or command shown above the code. */
+  name: string
+}
+
+const { code, language, name } = Astro.props
+const line = stylex.props(styles.line).className ?? ""
+const html = await highlightLines(language, code, line)
+const frame = stylex.attrs(styles.frame)
+---
+
+<figure class:list={["code-frame", frame.class]}>
+  <figcaption {...stylex.attrs(styles.bar)}>
+    <span {...stylex.attrs(styles.name)}>{name}</span>
+    <CopyButton label={`Copy ${name}`} />
+  </figcaption>
+  <pre tabindex="0" {...stylex.attrs(styles.pre)}><code set:html={html} /></pre>
+</figure>

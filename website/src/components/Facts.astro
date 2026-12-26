@@ -1,0 +1,21 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import type { IconName } from "../lib/icons"
+import { text } from "../styles/text.styles"
+import { facts } from "./facts.styles"
+import Icon from "./Icon.astro"
+
+interface Props {
+  items: ReadonlyArray<{ icon: IconName; title: string; body: string }>
+}
+---
+
+<ul {...stylex.attrs(facts.list)}>
+  {Astro.props.items.map(({ icon, title, body }) => (
+    <li {...stylex.attrs(facts.item)}>
+      <Icon name={icon} />
+      <h3 {...stylex.attrs(text.h3, facts.title)}>{title}</h3>
+      <p {...stylex.attrs(text.body, text.muted)}>{body}</p>
+    </li>
+  ))}
+</ul>

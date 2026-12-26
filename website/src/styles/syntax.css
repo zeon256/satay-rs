@@ -1,0 +1,52 @@
+/* Arborium emits short custom elements (<a-k>, <a-s>, ...) for each token. */
+:root {
+  /* None of these is the accent, which marks what changed between samples. */
+  --syntax-keyword: light-dark(#a83a16, #ff9e80);
+  --syntax-type: light-dark(#0b5c78, #7cd5ee);
+  --syntax-literal: light-dark(#4a6300, #c5e86c);
+  --syntax-function: light-dark(#05261a, #fbfdee);
+  --syntax-punctuation: light-dark(#55705f, #9fb99b);
+  --syntax-comment: light-dark(#58735f, #86a68c);
+}
+
+:is(a-k, a-kc, a-kd, a-ke, a-kf, a-ki, a-km, a-ko, a-kp, a-kr, a-kt, a-ky) {
+  color: var(--syntax-keyword);
+  font-weight: 600;
+}
+
+:is(a-t, a-tb, a-td, a-tq, a-cr, a-ns, a-m, a-at, a-tg) {
+  color: var(--syntax-type);
+}
+
+:is(a-s, a-ss, a-se, a-rx, a-n, a-co, a-cb, a-cn, a-ch) {
+  color: var(--syntax-literal);
+}
+
+:is(a-f, a-fb, a-fc, a-fd, a-fm) {
+  color: var(--syntax-function);
+}
+
+:is(a-p, a-pb, a-pd, a-o) {
+  color: var(--syntax-punctuation);
+}
+
+:is(a-c, a-cd) {
+  color: var(--syntax-comment);
+}
+
+/* What changed between two samples. One color, whatever the token. */
+:is(mark, ins, del) :is(*) {
+  color: inherit;
+}
+
+:is(mark, ins) {
+  background: #f7b71d;
+  color: #0b2a1e;
+  font-weight: 600;
+  padding-block: 0.15em;
+  text-decoration: none;
+}
+
+del {
+  text-decoration-thickness: 2px;
+}

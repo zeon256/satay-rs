@@ -1,0 +1,105 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { closing } from "../components/closing.styles"
+import CodeSample from "../components/CodeSample.astro"
+import InstallTabs from "../components/InstallTabs.astro"
+import Section from "../components/Section.astro"
+import { manifesto } from "../components/manifesto.styles"
+import { reading, tenets } from "../data/manifesto"
+import Layout from "../layouts/Layout.astro"
+import { FIGURE_SIZE, figurePaths } from "../lib/figures"
+import { text } from "../styles/text.styles"
+---
+
+<Layout
+  title="Keep the socket out of the SDK | Satay"
+  description="Why Satay generates clients that build requests and decode responses, and leave the connection to you."
+  image="/og-manifesto.png"
+  imageAlt="Keep the socket out of the SDK, the Satay manifesto"
+>
+  <Section id="manifesto" tone="accent">
+    <h1 id="manifesto-title" {...stylex.attrs(text.title, manifesto.title)}>
+      Keep the socket out of the SDK
+    </h1>
+    <div {...stylex.attrs(manifesto.opening)}>
+      <p {...stylex.attrs(text.lede)}>
+        You install an API client for its types and endpoints. Many also bring
+        an async runtime, a TLS library, a retry policy and an HTTP stack that
+        isn’t the one you use.
+      </p>
+      <p {...stylex.attrs(text.lede)}>
+        Satay came out of maintaining lta-rs, a client for Singapore’s transport
+        data. The same endpoints were written for blocking code, for async code
+        and for more than one HTTP backend. None of that work was about buses.
+      </p>
+      <p {...stylex.attrs(text.lede)}>
+        rusty-s3 showed another way: build the request, hand it over, read the
+        reply. Satay generates that for your OpenAPI spec.
+      </p>
+    </div>
+  </Section>
+
+  <Section id="tenets" edge>
+    <h2 id="tenets-title" {...stylex.attrs(text.hidden)}>
+      What Satay holds to
+    </h2>
+    <ul>
+      {tenets.map(({ title, figure, body, code }) => {
+        const { ink, accent } = figurePaths(figure)
+        return (
+          <li {...stylex.attrs(manifesto.tenet)}>
+            <svg
+              viewBox={`0 0 ${FIGURE_SIZE} ${FIGURE_SIZE}`}
+              shape-rendering="crispEdges"
+              aria-hidden="true"
+              data-figure={figure}
+              {...stylex.attrs(manifesto.figure)}
+            >
+              <path d={ink} fill="currentColor" />
+              <path d={accent} {...stylex.attrs(manifesto.figureAccent)} />
+            </svg>
+            <div {...stylex.attrs(manifesto.copy)}>
+              <h3 {...stylex.attrs(text.h2)}>{title}</h3>
+              {body.map((paragraph) => (
+                <p {...stylex.attrs(text.lede)}>{paragraph}</p>
+              ))}
+              {code && <CodeSample id="action" samples={code} />}
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  </Section>
+
+  <Section id="next" tone="accent" edge>
+    <h2 id="next-title" {...stylex.attrs(text.h2)}>
+      Bring your own grill
+    </h2>
+    <div {...stylex.attrs(closing.columns)}>
+      <div {...stylex.attrs(closing.column)}>
+        <h3 {...stylex.attrs(text.h3)}>Install Satay</h3>
+        <InstallTabs id="next" />
+        <a href="/" {...stylex.attrs(text.link, closing.link)}>
+          See what it generates
+        </a>
+      </div>
+      <div {...stylex.attrs(closing.column)}>
+        <h3 {...stylex.attrs(text.h3)}>Where the idea comes from</h3>
+        <ul {...stylex.attrs(manifesto.reading)}>
+          {reading.map(({ title, by, href }) => (
+            <li>
+              <a href={href} {...stylex.attrs(text.link, closing.link)}>
+                {title}
+              </a>
+              <p>{by}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </Section>
+</Layout>
+
+<script>
+  import "../scripts/figures"
+</script>

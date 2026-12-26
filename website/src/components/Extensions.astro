@@ -1,0 +1,53 @@
+---
+import * as stylex from "@stylexjs/stylex"
+import { extensions } from "../data/extensions"
+import { flowVars } from "../lib/flow"
+import { repoFile } from "../lib/site"
+import { text } from "../styles/text.styles"
+import { extension } from "./extensions.styles"
+import LanguageText from "./LanguageText.astro"
+import Section from "./Section.astro"
+
+const flow = await flowVars()
+---
+
+<Section id="messy-apis" edge>
+  <div {...stylex.attrs(extension.intro)}>
+    <h2 id="messy-apis-title" {...stylex.attrs(text.h2)}>
+      For APIs messier than their specs
+    </h2>
+    <p {...stylex.attrs(text.lede)}>
+      Leave a hint in the spec, under
+      <code {...stylex.attrs(text.code)}>x-satay</code>. The client then does
+      the conversion for you in every language, and undoes it when it sends the
+      value back.
+    </p>
+  </div>
+
+  <ul {...stylex.attrs(extension.list)} style={flow}>
+    {extensions.map(({ problem, wire, hint, typed }) => (
+      <li {...stylex.attrs(extension.item)}>
+        <h3 {...stylex.attrs(text.h3)}>{problem}</h3>
+        <dl {...stylex.attrs(extension.skewer)}>
+          <div>
+            <dt {...stylex.attrs(extension.term)}>The API sends</dt>
+            <dd {...stylex.attrs(extension.value)} set:text={wire} />
+          </div>
+          <div {...stylex.attrs(extension.piece)}>
+            <dt {...stylex.attrs(extension.term)}>You add</dt>
+            <dd {...stylex.attrs(extension.hint)} set:text={hint} />
+          </div>
+          <div>
+            <dt {...stylex.attrs(extension.term)}>You get</dt>
+            <dd {...stylex.attrs(extension.value, extension.typed)}>
+              <LanguageText text={typed} />
+            </dd>
+          </div>
+        </dl>
+      </li>
+    ))}
+  </ul>
+  <a href={repoFile("docs/extensions.md")} {...stylex.attrs(text.link)}>
+    See every hint
+  </a>
+</Section>
